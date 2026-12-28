@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { StoreError } from "@/lib/store";
@@ -13,7 +13,6 @@ let P: typeof import("./project");
 let N: typeof import("./notes");
 let C: typeof import("./comments");
 let D: typeof import("./draft");
-let V: typeof import("./variants");
 let R: typeof import("./research");
 let M: typeof import("./merge");
 let VH: typeof import("./versions");
@@ -31,12 +30,11 @@ beforeAll(async () => {
     if (!(await realpath(path.dirname(VAULT_DIR))).startsWith(await realpath(tmp))) {
       throw new Error(`lib/vault was already loaded for ${VAULT_DIR}; refusing to run vault tests against it`);
     }
-    [P, N, C, D, V, R, M, VH, F] = await Promise.all([
+    [P, N, C, D, R, M, VH, F] = await Promise.all([
       import("./project"),
       import("./notes"),
       import("./comments"),
       import("./draft"),
-      import("./variants"),
       import("./research"),
       import("./merge"),
       import("./versions"),
@@ -128,11 +126,6 @@ describe("notes, comments and trash on links", () => {
     expect((await C.listComments()).length).toBe(1);
   });
 
-  test("an alt version is alternate-of its block", async () => {
-    const alt = await V.createVariant(a.slug, { block: "b1", content: para("alt")[0] as never, order: 0 });
-    expect(alt.links).toEqual([{ rel: "alternate-of", to: { id: a.id, block: "b1" } }]);
-  });
-
   test("a trashed note whose project is gone comes back as an inbox capture, tags kept", async () => {
     expect(await N.trashNote(noteId)).toBe(true);
     expect((await N.listTrashedNotes()).map((n) => n.id)).toEqual([noteId]);
@@ -150,14 +143,11 @@ describe("notes, comments and trash on links", () => {
   test("a project is trashed and restored by id with its contents", async () => {
     const trashed = await P.listTrashedProjects();
     expect(trashed.map((t) => [t.id, t.title])).toEqual([[a.id, "Alpha"]]);
-    // The block comment, the alt, and the comment on the note (filed under
-    // the project when the project was trashed) all went with it.
+    // Its comment went with it.
     expect(await C.listComments()).toEqual([]);
-    expect(await V.listVariants(a.slug)).toEqual([]);
     const back = await P.restoreProject(a.id);
     expect(back?.id).toBe(a.id);
-    expect((await C.listComments()).map((c) => c.text).sort()).toEqual(["block comment", "note comment"]);
-    expect((await V.listVariants(a.slug)).length).toBe(1);
+    expect((await C.listComments()).map((c) => c.text)).toEqual(["block comment"]);
   });
 
   test("a trashed note filed under a live project is restored into it", async () => {
@@ -169,56 +159,34 @@ describe("notes, comments and trash on links", () => {
 
   test("a duplicate copies only the text — no notes or comments", async () => {
     await N.createNote({ body: para("in alpha") as never, links: [{ rel: "filed-under", to: { id: a.id, block: "s1" } }] });
-    const variantsBefore = (await V.listVariants(a.slug)).length;
     const copy = await P.duplicateProject(a.slug);
     expect(copy?.title).toBe("Alpha Copy");
     expect((await C.listComments()).some((c) => c.links[0].to.id === copy!.id)).toBe(false);
     const notes = await N.listNotes();
     expect(notes.some((n) => n.links[0]?.rel === "filed-under" && n.links[0].to.id === copy!.id)).toBe(false);
-    expect((await V.listVariants(copy!.slug)).length).toBe(variantsBefore);
   });
 });
 
-describe("writings and their agents", () => {
+describe("a writing", () => {
   let r: Awaited<ReturnType<typeof P.createProject>>;
 
-  test("a new writing has no agent and no candidates on disk", async () => {
+  test("starts blank, and is titled only by the writer", async () => {
     r = await P.createProject({});
-    expect(r.agent).toBeUndefined();
-    const raw = await readFile(path.join(tmp, "vault", "things", `${r.id}.md`), "utf8");
-    expect(raw).toContain("kind: project");
-    expect(raw).not.toContain("candidates");
-    expect(raw).not.toMatch(/^(type|agent):/m);
-  });
-
-  test("an agent is set once picked, and a made-up one is none", async () => {
-    r = (await P.updateProject(r.slug, { agent: "nonsense" as never }))!;
-    expect(r.agent).toBeUndefined();
-    r = (await P.updateProject(r.slug, { agent: "message" }))!;
-    expect((await P.getProject(r.slug))?.agent).toBe("message");
-    const raw = await readFile(path.join(tmp, "vault", "things", `${r.id}.md`), "utf8");
-    expect(raw).toMatch(/^agent: message$/m);
-  });
-
-  test("setting it to none (null) clears it, and nothing else changes", async () => {
-    let w = await P.createProject({ title: "Plain", brief: "keep me" });
-    w = (await P.updateProject(w.slug, { agent: "email" }))!;
-    w = (await P.updateProject(w.slug, { agent: null as never }))!;
-    expect(w.agent).toBeUndefined();
-    expect(w.brief).toBe("keep me");
-    expect((await P.getProject(w.slug))?.agent).toBeUndefined();
-    await P.deleteProject(w.slug);
-  });
-
-  test("a message's title follows its brief until the writer sets one", async () => {
-    r = (await P.updateProject(r.slug, { brief: "@tola: are you free on the 12th for the panel?" }))!;
-    expect(r.title).toBe("Reply to @tola");
-    expect(r.slug).toBe("reply-to-tola");
-    r = (await P.updateProject(r.slug, { brief: "Are you free on the 12th for the panel?" }))!;
-    expect(r.title).toBe("Are you free on the 12th");
+    expect(r.title).toBe("");
+    r = (await P.updateProject(r.slug, { brief: "@tola: are you free on the 12th?" }))!;
+    expect(r.title).toBe("");
     r = (await P.updateProject(r.slug, { title: "Tola's panel" }))!;
-    r = (await P.updateProject(r.slug, { brief: "Something else" }))!;
-    expect(r.title).toBe("Tola's panel");
+    expect(r.slug).toBe("tolas-panel");
+  });
+
+  test("fields this version no longer uses stay on disk", async () => {
+    const file = path.join(tmp, "vault", "things", `${r.id}.md`);
+    await writeFile(file, (await readFile(file, "utf8")).replace("kind: project\n", "kind: project\nagent: email\norder: 3\n"));
+    r = (await P.updateProject(r.slug, { subtitle: "On the 12th" }))!;
+    const raw = await readFile(file, "utf8");
+    expect(raw).toMatch(/^agent: email$/m);
+    expect(raw).toMatch(/^order: 3$/m);
+    expect(raw).toContain("On the 12th");
   });
 
   test("a brief keeps its files with their read text, and ignores anything that isn't one", async () => {
@@ -232,29 +200,19 @@ describe("writings and their agents", () => {
     expect(raw).not.toContain("attachments");
   });
 
-  test("a writing with no agent: its title never follows its brief", async () => {
-    let d = await P.createProject({});
-    d = (await P.updateProject(d.slug, { brief: "@sam: hi" }))!;
-    expect(d.title).toBe("");
-    await P.deleteProject(d.slug);
-  });
-
-  test("its draft takes block comments and versions", async () => {
+  test("its draft takes block comments", async () => {
     await D.saveDraft(r.slug, para("Thanks, but I can't make it.").map((b) => ({ ...b, id: "rb1" })) as never);
     const c = await C.createComment({ on: { id: r.id, block: "rb1" }, text: "too blunt?" });
     expect(c.links[0].to).toEqual({ id: r.id, block: "rb1" });
-    await V.createVariant(r.slug, { block: "rb1", content: para("alt")[0] as never, order: 0 });
-    expect((await V.listVariants(r.slug)).length).toBe(1);
   });
 
-  test("it is trashed and restored with its comments, keeping its agent", async () => {
+  test("it is trashed and restored with its comments", async () => {
     await P.deleteProject(r.slug);
     expect(await P.getProject(r.slug)).toBeNull();
     expect((await C.listComments()).some((c) => c.text === "too blunt?")).toBe(false);
     const back = await P.restoreProject(r.id);
-    expect(back?.agent).toBe("message");
+    expect(back?.title).toBe("Tola's panel");
     expect((await C.listComments()).some((c) => c.text === "too blunt?")).toBe(true);
-    expect((await V.listVariants(back!.slug)).length).toBe(1);
   });
 });
 
@@ -493,39 +451,46 @@ describe("version history", () => {
   });
 });
 
-describe("sidebar projects (folders of writings)", () => {
-  test("file writings in a project, reorder, rename, and delete it", async () => {
-    const videos = await F.createFolder("Videos");
-    const essays = await F.createFolder("");
-    expect(essays.title).toBe("Untitled project");
-    expect((await F.listFolders()).map((f) => f.id)).toEqual([essays.id, videos.id]);
+describe("folders of writings", () => {
+  test("filing isn't editing, and folders go inside folders", async () => {
+    const book = await F.createFolder("Book");
+    const part = await F.createFolder("", book.id);
+    expect(part).toMatchObject({ title: "Untitled folder", parent: book.id });
+    expect((await F.createFolder("Loose", "nowhere")).parent).toBeUndefined();
+    expect((await F.renameFolder(part.id, "  Part one "))?.parent).toBe(book.id);
 
-    const one = await P.createProject({ title: "Script one", folder: videos.id });
-    const two = await P.createProject({ title: "Script two" });
-    expect(one.folder).toBe(videos.id);
-    expect(two.folder).toBeUndefined();
-
-    // A drag into the project: its whole list, with the folder.
-    await P.reorderProjects([two.slug, one.slug], videos.id);
-    const inVideos = (await P.listProjects()).filter((p) => p.folder === videos.id).map((p) => p.slug);
-    expect(inVideos).toEqual([two.slug, one.slug]);
-
-    // A plain reorder leaves filing alone; null takes it out.
-    await P.reorderProjects([one.slug, two.slug]);
-    expect((await P.getProject(one.slug))?.folder).toBe(videos.id);
-    await P.reorderProjects([one.slug], null);
-    expect((await P.getProject(one.slug))?.folder).toBeUndefined();
-
-    // Editing a writing keeps its project.
-    await P.updateProject(two.slug, { brief: "about the videos" });
-    expect((await P.getProject(two.slug))?.folder).toBe(videos.id);
-
-    await F.reorderFolders([videos.id]);
-    expect((await F.listFolders()).map((f) => f.id)).toEqual([videos.id, essays.id]);
-    expect((await F.renameFolder(essays.id, "  Essays "))?.title).toBe("Essays");
-
-    expect(await F.deleteFolder(videos.id)).toBe(true);
-    expect((await F.listFolders()).map((f) => f.id)).toEqual([essays.id]);
+    const one = await P.createProject({ title: "Chapter one", folder: part.id });
+    const two = await P.createProject({ title: "Chapter two" });
+    expect(one.folder).toBe(part.id);
+    expect(await P.fileProject(two.slug, part.id)).toBe(true);
+    expect(await P.getProject(two.slug)).toMatchObject({ folder: part.id, updatedAt: two.updatedAt });
+    await P.fileProject(two.slug, null);
     expect((await P.getProject(two.slug))?.folder).toBeUndefined();
+    expect(await P.fileProject("nothing", book.id)).toBe(false);
+
+    // Editing a writing keeps its folder.
+    await P.updateProject(one.slug, { brief: "about the book" });
+    expect((await P.getProject(one.slug))?.folder).toBe(part.id);
+  });
+
+  test("deleting a folder moves what is in it up a level", async () => {
+    const [book, part] = ["Book", "Part one"].map((t) => (folders: Awaited<ReturnType<typeof F.listFolders>>) => folders.find((f) => f.title === t));
+    const before = await F.listFolders();
+    const deep = await F.createFolder("Scenes", part(before)!.id);
+    const chapter = (await P.listProjects()).find((p) => p.title === "Chapter one")!;
+
+    expect(await F.deleteFolder(part(before)!.id)).toBe(true);
+    expect((await F.listFolders()).find((f) => f.id === deep.id)?.parent).toBe(book(before)!.id);
+    expect(await P.getProject(chapter.slug)).toMatchObject({ folder: book(before)!.id, updatedAt: chapter.updatedAt });
+
+    await F.deleteFolder(book(before)!.id);
+    expect((await F.listFolders()).find((f) => f.id === deep.id)).toEqual({ id: deep.id, title: "Scenes" });
+    expect((await P.getProject(chapter.slug))?.folder).toBeUndefined();
+  });
+
+  test("the list is latest edit first, each with how it ends", async () => {
+    const w = await P.createProject({ title: "Newest" });
+    await D.saveDraft(w.slug, [...para("Start."), ...para("The end.")] as never);
+    expect((await P.listProjects())[0]).toMatchObject({ title: "Newest", ending: "Start.\nThe end." });
   });
 });

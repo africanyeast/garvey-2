@@ -1,22 +1,18 @@
 # Garvey
 
-An opinionated, AI-native writing primitive. The aim is to write up to 10x more, and better: essays, emails, product research, anything that has to be written.
+A simple place to write anything: stories, scripts, essays, pamphlets. You take notes, tag them to the passages they are about, and write. It runs locally, and your writing stays on your machine as plain files.
 
-Rather than relying on the AI to guess what you mean to say, Garvey turns a manual writing workflow into software: gather research, take notes, set out what the piece is for, then draft. AI then helps at each step. Each project carries its own context (intent, research notes linked to the passages they support, and your style profile), and every AI feature reads from that context.
+## What's in it
 
-Status: prototype. It runs locally, and your writing stays on your machine as plain files.
+- **Home**: the last things you worked on, then everything you've written, sorted by title, last edit or when it was added. Folders are optional and can go inside each other.
+- **Writing**: a page with sections, a brief, comments on blocks, a preview, version history and export.
+- **Notes**: captured in the inbox or beside a writing, and tagged to a writing, a section or a single block. Several notes can be merged into one.
 
-## What's in it today
+Claude helps with three things, and only when asked:
 
-AI features are small plugins, each with its own model and reasoning settings:
-
-- **Tab completion**: suggests the rest of your sentence when you pause. Tab accepts it, Esc dismisses it.
-- **Continue writing**: drafts the next paragraph from where you are.
-- **Contextual suggest**: offers alternatives for a word or phrase you select, or finds the word or idiom you describe, in your own style.
-- **Insert content**: decides where captured content belongs in your projects and formats it to fit.
-- **OCR**: transcribes text from images and scans you attach.
-
-Each plugin has its own page under **Plugins**, with its settings and a history of its calls, including latency, token usage and cost.
+- **Synonyms**: other words for the one you select, or the word, phrase or idiom you describe (type `/` and pick "Find a word or phrase").
+- **Transcription**: the text in an image you attach.
+- **Research**: looks into a question on the web and writes up what it found, with its sources.
 
 ## Requirements
 
@@ -62,10 +58,10 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-On the first request, Garvey creates two folders at the repo root:
+Garvey keeps two folders at the repo root:
 
-- `vault/` holds your projects, notes and uploads, one Markdown file per item.
-- `.os/` holds settings: the active style profile (`.os/styles/default.md`), the enabled plugins (`.os/config.yaml`) and the AI call log.
+- `vault/` holds your writings, notes and uploads, one Markdown file per item.
+- `.os/` holds the AI call log, with what each call cost (`.os/runs/`). An optional style profile there (`.os/styles/default.md`) shapes the synonyms.
 
 Both are gitignored, so your writing is never committed. Back them up yourself.
 

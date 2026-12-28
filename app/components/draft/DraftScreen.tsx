@@ -3,19 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import { PLUGINS_CHANGED } from "@/app/lib/writing-os/writingAssist";
-import { ProjectPlugins } from "@/app/components/plugins/ProjectPlugins";
 import { useWritingOS } from "@/app/lib/writing-os/context";
 import { DraftPageProvider, useDraftHost } from "@/app/lib/writing-os/editor-context";
 import { ProjectBrief } from "@/app/components/brief/ProjectBrief";
-import { AgentPicker } from "@/app/components/draft/AgentPicker";
-import { AgentProvider } from "@/app/lib/writing-os/agent";
 import { SectionPageProvider } from "@/app/lib/writing-os/sectionPage";
 import { nearestSectionId } from "@/app/lib/writing-os/sections";
 import { flashBlock } from "@/app/lib/writing-os/flashBlock";
-import { AGENT_IDS, agentDeclaration, type AgentId } from "@/lib/plugins/writing-assist/agents";
-import { isSkillOn } from "@/lib/plugins/writing-assist/switches";
-import { documentPlainText } from "@/app/lib/writing-os/blockText";
+import { folderCrumbs } from "@/app/lib/writing-os/directory";
+import { TopBar } from "@/app/components/shell/TopBar";
 import { SaveStatusBadge, useSaveStatus } from "@/app/components/shared/FormFields";
 import { ShortcutsPanel } from "@/app/components/shortcuts/ShortcutsPanel";
 import { SidePanel } from "@/app/components/panel/SidePanel";
@@ -48,15 +43,9 @@ const DraftEditorProvider = dynamic(
 export function DraftScreen({
   project,
   initialDocument,
-  enabledPlugins,
-  skillsOff,
 }: {
   project: Project;
   initialDocument: DraftPartialBlock[];
-  /** The plugins switched on globally, for which agents are on. */
-  enabledPlugins: string[];
-  /** The skills switched off globally (`<plugin>/<skill>`). */
-  skillsOff: string[];
 }) {
   // A rename re-slugs the project. The URL follows with a bare
   // `history.replaceState`, not a router navigation: a new `[slug]` would
@@ -89,8 +78,6 @@ export function DraftScreen({
         project={project}
         slug={slug}
         onSlugChange={setSlug}
-        enabledPlugins={enabledPlugins}
-        skillsOff={skillsOff}
       />
     </DraftEditorProvider>
   );
@@ -100,15 +87,11 @@ function DraftScreenInner({
   project,
   slug,
   onSlugChange,
-  enabledPlugins,
-  skillsOff,
 }: {
   project: Project;
   /** The project's live slug — `project.slug` until a rename moves it. */
   slug: string;
   onSlugChange: (slug: string) => void;
-  enabledPlugins: string[];
-  skillsOff: string[];
 }) {
   const [title, setTitle] = useState(project.title);
   const [subtitle, setSubtitle] = useState(project.subtitle);
@@ -120,8 +103,6 @@ function DraftScreenInner({
   // that already made it to disk.
   const [brief, setBrief] = useState(project.brief);
   const [attachments, setAttachments] = useState(project.attachments);
-  // The agent it is set as (artifacts/AGENTS_SPEC.md), if any.
-  const [agent, setAgentState] = useState(project.agent);
   const [updatedAt, setUpdatedAt] = useState(project.updatedAt);
   const {
     docMode,
@@ -134,6 +115,8 @@ function DraftScreenInner({
     setActiveProjectId,
     patchProjectInList,
     openExpanded,
+    projectsList,
+    folders,
   } = useWritingOS();
   // Aliased from the global `document` it'd otherwise shadow.
   const draft = useDraftHost();
@@ -143,14 +126,6 @@ function DraftScreenInner({
   const [briefOpen, setBriefOpen] = useState(false);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [pluginsOpen, setPluginsOpen] = useState(false);
-  const [pluginOverrides, setPluginOverrides] = useState(project.pluginOverrides ?? {});
-  const declaration = agentDeclaration(agent);
-  const savePluginOverrides = (next: Record<string, boolean>) => {
-    setPluginOverrides(next);
-    fetch(`/api/projects/${slug}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pluginOverrides: next }) }).then(() => window.dispatchEvent(new Event(PLUGINS_CHANGED)))
-      .catch(() => {});
-  };
   // One "Saving…/Saved" for everything the brief writes, shown in its
   // panel's header so it stays in view however far down the brief runs.
   const { status: briefSaveStatus, track: trackBriefSave } = useSaveStatus();
@@ -232,9 +207,8 @@ function DraftScreenInner({
   }
 
   // Every write goes through `save`, one at a time, each against the slug
-  // the last one left: a title can re-slug the writing, and so can a brief
-  // or a type, which retitle a tweet or message still on its default
-  // title (see `updateProject`). The title and URL follow what comes back.
+  // the last one left: a title can re-slug the writing (see
+  // `updateProject`). The title and URL follow what comes back.
   const saves = useRef<Promise<unknown>>(Promise.resolve());
   const live = useRef({ slug, title });
   useEffect(() => {
@@ -253,6 +227,7 @@ function DraftScreenInner({
         }
         live.current = { slug: updated.slug, title: updated.title };
         setUpdatedAt(updated.updatedAt);
+        patchProjectInList(from, { updatedAt: updated.updatedAt });
         if (updated.slug !== from) {
           patchProjectInList(from, { slug: updated.slug });
           onSlugChange(updated.slug);
@@ -285,45 +260,6 @@ function DraftScreenInner({
     setAttachments(next);
     return save({ attachments: next });
   };
-  // An empty writing with no agent starts with the picker in place of its
-  // body (decision 8): Document, or an agent. Picking either, or typing,
-  // puts the body back. Setting the agent changes nothing in the draft.
-  const hasText = documentPlainText(draftDoc).trim() !== "";
-  const [started, setStarted] = useState(false);
-  const setAgent = (next: AgentId | undefined) => {
-    if (next !== agent) {
-      setAgentState(next);
-      patchProjectInList(live.current.slug, { agent: next });
-      // `null`, not undefined, so "none" survives JSON.
-      void save({ agent: (next ?? null) as AgentId | undefined });
-    }
-  };
-  const start = (next: AgentId | undefined) => {
-    setAgent(next);
-    setStarted(true);
-    requestAnimationFrame(() => draft.focus());
-  };
-
-  // The type's brief reader (a tweet: the post its brief links) reads
-  // whatever the brief newly points at, once its save has gone out; what
-  // it read is kept on the writing for the assist, and shown as a chip.
-  const [briefReads, setBriefReads] = useState(project.briefReads ?? {});
-  const reader = declaration?.briefReader;
-  const found = reader?.find(brief) ?? null;
-  const kept = agent ? briefReads[agent] : undefined;
-  const stale = !!reader && (found ?? null) !== (kept?.key ?? null);
-  useEffect(() => {
-    if (!stale) return;
-    const abort = new AbortController();
-    saves.current
-      .then(() => fetch(`/api/projects/${live.current.slug}/read-brief`, { method: "POST", signal: abort.signal }))
-      .then((res) => (res.ok ? (res.json() as Promise<Project>) : undefined))
-      .then((p) => p && setBriefReads(p.briefReads ?? {}))
-      .catch(() => {});
-    return () => abort.abort();
-  }, [stale, found]);
-  const readerChip = reader && found ? reader.chip(found, kept?.key === found ? kept : undefined) : undefined;
-
   // Which page is showing: `?section=` names a section of this writing,
   // else the writing's own page. A name that isn't one of its sections (a
   // deleted one) is the writing's page, and the URL is put back to match.
@@ -353,14 +289,15 @@ function DraftScreenInner({
   // over the right dock (in place of the notes panel) rather than replacing
   // the document, so it's only ever fully hidden if the user goes fullscreen.
   const panelOpen = panelMode !== "collapsed" || !!expandedItem;
-  const picking = !agent && !hasText && !started;
+  const folder = (projectsList.find((p) => p.id === project.id) ?? project).folder;
   return (
-    <AgentProvider value={{ agent, declaration, setAgent }}>
       <SectionPageProvider value={sectionPage}>
       {/* Each page its own editor, made fresh as the page opens. */}
       <DraftPageProvider key={sectionId ?? ""} page={sectionId}>
       <div className="flex h-[100%]">
-        <div ref={scrollRef} className="flex-1 min-w-[0] overflow-y-auto overscroll-contain bg-[var(--color-neutral-0)]">
+        <div className="flex-1 min-w-[0] flex flex-col bg-[var(--color-neutral-0)]">
+        <TopBar crumbs={folderCrumbs(folders, folder)} />
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
           <div
             className={`my-[0] mx-[auto] pt-[36px] px-[40px] pb-[40vh] transition-[max-width] duration-200 ${
               panelOpen ? "max-w-[820px]" : "max-w-[900px]"
@@ -373,13 +310,11 @@ function DraftScreenInner({
               onTitleChange={saveTitle}
               onSubtitleChange={saveSubtitle}
               onOpenBrief={() => setBriefOpen(true)}
-              onOpenPlugins={() => setPluginsOpen(true)}
               onOpenShortcuts={() => setShortcutsOpen(true)}
               brief={brief}
-              typePicker={picking ? <AgentPicker agents={AGENT_IDS} onPick={start} /> : undefined}
-              suggestFor={isSkillOn("suggest-title", pluginOverrides, enabledPlugins, skillsOff) ? project.id : undefined}
             />
           </div>
+        </div>
         </div>
 
         {/* A PDF takes over the right-hand slot — same as an expanded block/
@@ -408,9 +343,8 @@ function DraftScreenInner({
               setBriefOpen(false);
               // Only backfill a real "Untitled"/"Untitled N" title once the
               // user is done with the brief and never set one — not eagerly
-              // at creation (see `finalizeUntitledProject`). A tweet's or
-              // message's title comes from its brief instead.
-              if (!title.trim() && !declaration?.autoTitle) {
+              // at creation (see `finalizeUntitledProject`).
+              if (!title.trim()) {
                 fetch(`/api/projects/${slug}/finalize`, { method: "POST" })
                   .then((res) => res.json())
                   .then((p: Project) => {
@@ -425,16 +359,9 @@ function DraftScreenInner({
             <ProjectBrief
               brief={brief}
               onBriefChange={(text) => trackBriefSave(applyBrief(text))}
-              readerChip={readerChip}
               attachments={attachments}
               onAttachmentsChange={(next) => trackBriefSave(applyAttachments(next))}
             />
-          </PanelShell>
-        )}
-
-        {pluginsOpen && (
-          <PanelShell mode="fullscreen" onClose={() => setPluginsOpen(false)}>
-            <ProjectPlugins overrides={pluginOverrides} onChange={savePluginOverrides} />
           </PanelShell>
         )}
 
@@ -452,6 +379,5 @@ function DraftScreenInner({
       </div>
       </DraftPageProvider>
       </SectionPageProvider>
-    </AgentProvider>
   );
 }

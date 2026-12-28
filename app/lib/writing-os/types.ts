@@ -1,7 +1,5 @@
 import type { DraftPartialBlock } from "./schema";
 import type { Link } from "@/lib/store/types";
-import type { AgentId } from "@/lib/plugins/writing-assist/agents";
-import type { BriefRead } from "@/lib/plugins/writing-assist/agents/agent";
 
 export type { Link, Ref } from "@/lib/store/types";
 
@@ -83,7 +81,7 @@ export interface ResearchFinding {
 
 /** What the last run did and cost, kept on the item. */
 export interface ResearchRunStats {
-  /** Its record in the plugin's history. */
+  /** Its line in the run log (`lib/ai/runs.ts`). */
   runId?: string;
   turns: number;
   searches: number;
@@ -180,22 +178,6 @@ export interface Comment {
   resolved: boolean;
 }
 
-/** Another version of one block, shown only in the expanded block view
- * (`BlockExpanded`), never in the draft. Picking it swaps its content with
- * the block's; the block keeps its id, so the block's comments stay put. */
-export interface BlockVariant {
-  id: string;
-  links: Link[];
-  /** Creation order among a block's versions. */
-  order: number;
-  content: DraftPartialBlock;
-}
-
-/** The live block an alt version is an alternate of. */
-export function variantBlock(v: BlockVariant): string {
-  return v.links.find((l) => l.rel === "alternate-of")?.to.block ?? "";
-}
-
 /** A trashed note, or a trashed research item shown the same way (its
  * `body` is then its brief, for the preview). */
 export interface TrashedNote extends Note {
@@ -203,7 +185,7 @@ export interface TrashedNote extends Note {
   kind?: "research";
 }
 
-/** What the expand shell can show: a block with its versions, a note (a
+/** What the expand shell can show: a block, a note (a
  * project note or an inbox capture), or a research item. A section is a
  * page of its own (`sectionPage.tsx`), not an expanded view. */
 export type ExpandedKind = "block" | "note" | "research";
@@ -214,12 +196,14 @@ export interface ExpandedItem {
   backTo: ExpandedItem | null;
 }
 
-/** A sidebar project: a named, collapsible folder of writings (a
- * "Videos" holding every video script). Only a grouping: a writing in one
- * is unchanged. Kept in the vault's folders.yaml, in sidebar order. */
+/** A folder of writings, on the home page. Only a grouping: a writing in
+ * one is unchanged. Kept in the vault's folders.yaml. */
 export interface Folder {
+  /** A ULID, so it also says when the folder was made. */
   id: string;
   title: string;
+  /** The folder it is inside, if any. */
+  parent?: string;
 }
 
 export interface Project {
@@ -238,7 +222,7 @@ export interface Project {
    * freeform text, the way an assistant's memory reads. See `briefFromHeader`. */
   brief: string;
   /** The brief's files and screenshots, kept in the vault like a note's;
-   * an image's read text is its `transcription`, which plugins read. */
+   * an image's read text is its `transcription`. */
   attachments: Attachment[];
   status: string;
   /** ISO timestamp of the last edit to this project — brief fields, title/
@@ -246,25 +230,12 @@ export interface Project {
    * the draft header. */
   updatedAt: string;
   /** ISO timestamp of when the project was first created — never changes
-   * after creation. Used as the default sidebar sort key (latest first). */
+   * after creation. "Added" on the home page. */
   createdAt: string;
-  /** Manual sidebar position, set by drag-and-drop reordering. Higher sorts
-   * first. Falls back to `createdAt` when unset, so untouched projects stay
-   * ordered newest-first by default. */
-  order?: number;
-  /** The sidebar project (a folder of writings) it is filed in, by
-   * `Folder.id`; none when it sits loose in the Writing list. */
+  /** The folder it is filed in, by `Folder.id`; none when it's loose. */
   folder?: string;
-  /** Per plugin id: on or off for this project only, whatever the global
-   * setting says. A plugin with no entry follows the global setting. */
-  pluginOverrides?: Record<string, boolean>;
-  /** The agent the writing is set as (artifacts/AGENTS_SPEC.md), if any:
-   * Tweet, Email or Message. It extends the document; it never changes
-   * what the document is (lib/plugins/agents.ts). */
-  agent?: AgentId;
-  /** What the agent's brief reader found and read in the brief (a tweet:
-   * the post it replies to), by agent id. */
-  briefReads?: Record<string, BriefRead>;
+  /** Its last few lines, on the list of writings only (`listProjects`). */
+  ending?: string;
 }
 
 /** A brand-new project can be left with no title (Notion-style "Untitled").
@@ -303,17 +274,4 @@ export interface TrashedProject {
   trashedAt: string;
 }
 
-export interface StyleProfile {
-  /** The primary signal per V1_SPEC.md's own framing — full passages of the
-   * user's own writing, weighted more than the tag fields below. */
-  writing_samples: string[];
-  tone: string[];
-  sentence_length: string;
-  avoid_words: string[];
-  preferred_transitions: string[];
-  structural_habits: string;
-  register: string[];
-}
-
-export type Screen = "inbox" | "draft" | "style";
 export type DocMode = "edit" | "preview";

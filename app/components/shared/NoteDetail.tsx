@@ -97,7 +97,7 @@ export function NoteDetail({
         {/* Time top right, as on the row. */}
         <NoteTime time={time} pinned={pinned} />
         <div className="min-w-0">
-          {/* No `wos-version-editor` here — that class zeroes block-padding
+          {/* No `wos-block-editor` here — that class zeroes block-padding
            * for `BlockVersionEditor`'s single-block mini-editors (so their
            * drag grip aligns with the text), which is wrong for a note: a
            * note is a full multi-block flow like the document editor, so it

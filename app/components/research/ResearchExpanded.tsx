@@ -461,7 +461,7 @@ function ResearchDetail({
   );
 }
 
-/** Follow-ups one item may have going at once (lib/plugins/research). */
+/** Follow-ups one item may have going at once (lib/research). */
 const MAX_FOLLOWUPS = 3;
 
 const btn = "inline-flex items-center gap-[5px] text-xs font-semibold border-none rounded-full py-[5px] px-[12px] cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-default";

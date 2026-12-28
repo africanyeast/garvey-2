@@ -25,7 +25,7 @@ import { useProjectMentionTargets } from "@/app/lib/writing-os/useProjectMention
  * - Docked (default when open): sits beside the main document, same width as
  *   every other right panel. The list scrolls on its own so the composer at
  *   the bottom always stays in view.
- * - Fullscreen: covers the whole app, sidebar included, with its content
+ * - Fullscreen: covers the whole app, with its content
  *   constrained to a centered 60% column instead of stretching edge to edge.
  * Shows AllNotesList (Open / Untagged / Closed tabs, filterable by tag),
  * of notes or of research (the "Notes  Research" switch, which is the

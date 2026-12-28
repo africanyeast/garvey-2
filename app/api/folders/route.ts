@@ -7,6 +7,6 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
-  const folder = await createFolder(typeof body.title === "string" ? body.title : "");
+  const folder = await createFolder(typeof body.title === "string" ? body.title : "", typeof body.parent === "string" ? body.parent : undefined);
   return NextResponse.json(folder, { status: 201 });
 }

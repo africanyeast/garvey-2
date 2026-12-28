@@ -6,9 +6,9 @@ import { FOLDERS_PATH } from "./paths";
 import { unfileProjects } from "./project";
 import type { Folder } from "@/app/lib/writing-os/types";
 
-// The sidebar's projects: named folders of writings, in sidebar order.
-// One small file, since a folder has nothing but a name; which writings
-// are in it is each writing's own `folder` field (lib/vault/project.ts).
+// Folders of writings. One small file, since a folder has nothing but a
+// name and the folder it's in; which writings are in it is each writing's
+// own `folder` field (lib/vault/project.ts).
 
 async function read(): Promise<Folder[]> {
   await ensureVault();
@@ -39,10 +39,11 @@ export function listFolders(): Promise<Folder[]> {
   return read();
 }
 
-/** A new project, at the top of the list. */
-export function createFolder(title: string): Promise<Folder> {
+/** A new folder, inside `parent` if that is one. */
+export function createFolder(title: string, parent?: string): Promise<Folder> {
   return change(async (folders) => {
-    const folder = { id: newId(), title: title.trim() || "Untitled project" };
+    const inside = parent && folders.some((f) => f.id === parent) ? { parent } : {};
+    const folder: Folder = { id: newId(), title: title.trim() || "Untitled folder", ...inside };
     return { folders: [folder, ...folders], result: folder };
   });
 }
@@ -55,22 +56,18 @@ export function renameFolder(id: string, title: string): Promise<Folder | null> 
   });
 }
 
-/** `ids` top to bottom; any left out keep their places after them. */
-export function reorderFolders(ids: string[]): Promise<void> {
-  return change(async (folders) => {
-    const byId = new Map(folders.map((f) => [f.id, f]));
-    const moved = ids.map((id) => byId.get(id)).filter((f): f is Folder => !!f);
-    const set = new Set(moved.map((f) => f.id));
-    return { folders: [...moved, ...folders.filter((f) => !set.has(f.id))], result: undefined };
-  });
-}
-
-/** The project goes; its writings go back to the Writing list. */
+/** The folder goes; what was in it moves up to the folder it was in. */
 export async function deleteFolder(id: string): Promise<boolean> {
-  const found = await change(async (folders) => ({
-    folders: folders.filter((f) => f.id !== id),
-    result: folders.some((f) => f.id === id),
-  }));
-  await unfileProjects(id);
-  return found;
+  const gone = await change(async (folders) => {
+    const gone = folders.find((f) => f.id === id) ?? null;
+    const rest = folders.filter((f) => f.id !== id);
+    if (!gone) return { folders: rest, result: null };
+    const { parent } = gone;
+    return {
+      folders: rest.map((f) => (f.parent === id ? { id: f.id, title: f.title, ...(parent ? { parent } : {}) } : f)),
+      result: gone,
+    };
+  });
+  await unfileProjects(id, gone?.parent ?? null);
+  return !!gone;
 }

@@ -3,7 +3,7 @@ import { blockPlainText } from "./blockText";
 
 // The "Sources" list at the foot of research findings: a "Sources" heading
 // and the bullets under it, each a cited page. The write-up adds it and a
-// follow-up adds to it (lib/plugins/research); the opened item hides it
+// follow-up adds to it (lib/research); the opened item hides it
 // until asked (RESEARCH_SPEC.md, decision 24).
 
 type Block = DraftPartialBlock & { id?: string; type?: string };

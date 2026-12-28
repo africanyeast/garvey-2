@@ -47,7 +47,7 @@ export function InboxList() {
   };
 
   return (
-    <div className="max-w-[900px] my-[0] mx-[auto] pt-[44px] px-[48px] pb-[0] flex flex-col h-[100%]">
+    <div className="max-w-[900px] my-[0] mx-[auto] pt-[28px] px-[48px] pb-[0] flex flex-col h-[100%]">
       <div className="mb-[8px] shrink-0 flex items-center gap-[12px]">
         <h1 className={`flex-1 font-sans text-3xl font-semibold leading-tight text-[var(--text-primary)] mt-[0] mx-[0] mb-[6px]`}>Inbox</h1>
         {!picker.active && shown.length > 0 && (

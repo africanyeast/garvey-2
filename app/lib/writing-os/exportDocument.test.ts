@@ -9,7 +9,6 @@ describe("documentToMarkdown", () => {
       id: P,
       title: "On Garvey",
       subtitle: "A short essay",
-      agentLabel: "Email",
       brief: "For editors. Argue that Garvey matters.",
       attachments: [{ kind: "link", label: "example.com", url: "https://example.com" }],
       document: [
@@ -51,7 +50,7 @@ describe("documentToMarkdown", () => {
   );
 
   test("header, brief and draft", () => {
-    expect(md).toContain("# On Garvey\n\nA short essay\n\nExported 2026-11-19 14:02 · Set as: Email · 2 sections · 3 blocks · 3 notes · 1 comment");
+    expect(md).toContain("# On Garvey\n\nA short essay\n\nExported 2026-11-19 14:02 · 2 sections · 3 blocks · 3 notes · 1 comment");
     expect(md).toContain("## Brief\n\nFor editors. Argue that Garvey matters.\n\nAttachments:\n\n- link: [example.com](https://example.com)");
     expect(md).toContain("## Draft\n\nBefore any section.\n\n### Opening\n\nThe first claim is that Garvey built the largest mass movement of his time.\n\n#### A sub-point\n\n### Close");
   });

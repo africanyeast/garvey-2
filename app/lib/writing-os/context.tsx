@@ -11,10 +11,8 @@ import {
   type ReactNode,
 } from "react";
 import {
-  variantBlock,
   type Attachment,
   type AttachmentTranscription,
-  type BlockVariant,
   type Comment,
   type DocMode,
   type ExpandedItem,
@@ -35,7 +33,7 @@ import { commentOn, isListedIn, linksForNewNote, withTag, withoutTag } from "@/l
 export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Presentation of a right-hand panel: a thin rail, docked beside the main
- * document, or fullscreen (covering the whole app, sidebar included). Every
+ * document, or fullscreen (covering the whole app). Every
  * right panel — the notes panel and every expanded block/note/inbox item —
  * shares this. Only the persistent notes panel ever goes "collapsed". */
 export type PanelPresentation = "collapsed" | "docked" | "fullscreen";
@@ -88,15 +86,6 @@ interface WritingOSState {
   /** Comments on the active project's draft blocks, by block id. Comments
    * exist on blocks only. */
   commentsData: Record<string, Comment[]>;
-  /** A block's alt versions, keyed by the *live* block id they're an
-   * alternate of (`variantBlock`) — same grouping shape as `commentsData`.
-   * Never entered into the shared draft document; see `BlockExpanded`. */
-  variantsData: Record<string, BlockVariant[]>;
-  addVariant: (blockId: string, content: DraftPartialBlock) => void;
-  updateVariantContent: (variant: BlockVariant, content: DraftPartialBlock) => void;
-  /** New `order`s for some of a block's versions, by variant id. */
-  reorderVariants: (blockId: string, orders: Record<string, number>) => void;
-  deleteVariant: (variant: BlockVariant) => void;
   activeProject: string;
   setActiveProject: (title: string) => void;
   activeProjectSlug: string | null;
@@ -106,27 +95,27 @@ interface WritingOSState {
    * never `activeProjectSlug`, so the tag survives a later rename. */
   activeProjectId: string | null;
   setActiveProjectId: (id: string | null) => void;
-  /** Every writing, in sidebar order, for the composer's "@" mention
-   * picker and the sidebar's Writing list —
+  /** Every writing, for the composer's "@" mention picker and the home
+   * page —
    * independent of `activeProject`, which is just whichever one is
    * currently open. Single source of truth so creating/renaming/deleting/
    * restoring a project shows up everywhere immediately, not just wherever
    * it happened. */
   projectsList: Project[];
+  /** Whether the writings and folders have arrived yet. */
+  projectsLoaded: boolean;
   refreshProjects: () => void;
   addProjectToList: (p: Project) => void;
   removeProjectFromList: (slug: string) => void;
   patchProjectInList: (slug: string, patch: Partial<Project>) => void;
-  /** `slugs`: a whole sidebar list, top to bottom. `folder`, when given,
-   * files them all in that project (null: loose), for a drag between lists. */
-  reorderProjectsInList: (slugs: string[], folder?: string | null) => void;
-  /** The sidebar's projects (folders of writings), in sidebar order. */
+  /** Files a writing in a folder, or with null takes it out. */
+  fileProject: (slug: string, folder: string | null) => void;
+  /** The folders writings are filed in. */
   folders: Folder[];
-  createFolder: (title?: string) => Promise<Folder | null>;
+  createFolder: (parent?: string) => Promise<Folder | null>;
   renameFolder: (id: string, title: string) => void;
-  /** Its writings go back to the Writing list. */
+  /** What's in it moves up to the folder it was in. */
   deleteFolder: (id: string) => void;
-  reorderFolders: (ids: string[]) => void;
 
   // ui
   panelMode: PanelPresentation;
@@ -239,23 +228,20 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [research, setResearch] = useState<Research[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
-  const [variantsData, setVariantsData] = useState<Record<string, BlockVariant[]>>({});
   const [activeProject, setActiveProject] = useState("");
   const [activeProjectSlug, setActiveProjectSlug] = useState<string | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [projectsList, setProjectsList] = useState<Project[]>([]);
-  // One debounce timer per variant id — a fast typist firing an unbounced
-  // PATCH per keystroke against the same JSON file is exactly what produced
-  // the interleaved-write corruption that silently dropped alt versions on
-  // reload (see [[block-variant-data-loss]] memory); same trailing-edit-only
-  // pattern `DraftEditorProvider.syncDocument` already uses for the shared
-  // draft doc.
-  const variantSaveTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-
+  const [listLoaded, setListLoaded] = useState(false);
+  const [foldersLoaded, setFoldersLoaded] = useState(false);
+  const projectsLoaded = listLoaded && foldersLoaded;
   const refreshProjects = () => {
     fetch("/api/projects")
       .then((res) => res.json())
-      .then(setProjectsList)
+      .then((list: Project[]) => {
+        setProjectsList(list);
+        setListLoaded(true);
+      })
       .catch(() => {});
   };
   // Prepended, not appended — matches `/api/projects`' newest-first sort so a
@@ -266,26 +252,12 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     setProjectsList((prev) => prev.filter((p) => p.slug !== slug));
   const patchProjectInList = (slug: string, patch: Partial<Project>) =>
     setProjectsList((prev) => prev.map((p) => (p.slug === slug ? { ...p, ...patch } : p)));
-  // Reorders local state immediately (drag-and-drop feedback), then persists
-  // the new order to the vault in the background.
-  const reorderProjectsInList = (slugs: string[], folder?: string | null) => {
-    const file = (p: Project): Project => {
-      if (folder === undefined) return p;
-      const { folder: _old, ...rest } = p;
-      return folder ? { ...rest, folder } : rest;
-    };
-    setProjectsList((prev) => {
-      const bySlug = new Map(prev.map((p) => [p.slug, p]));
-      const moved = new Set(slugs);
-      return [
-        ...slugs.map((s) => bySlug.get(s)).filter((p): p is Project => !!p).map(file),
-        ...prev.filter((p) => !moved.has(p.slug)),
-      ];
-    });
-    fetch("/api/projects/reorder", {
-      method: "POST",
+  const fileProject = (slug: string, folder: string | null) => {
+    patchProjectInList(slug, { folder: folder ?? undefined });
+    fetch(`/api/projects/${slug}/folder`, {
+      method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(folder === undefined ? { slugs } : { slugs, folder }),
+      body: JSON.stringify({ folder }),
     }).catch(() => {});
   };
 
@@ -293,14 +265,17 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     fetch("/api/folders")
       .then((res) => res.json())
-      .then(setFolders)
+      .then((list: Folder[]) => {
+        setFolders(list);
+        setFoldersLoaded(true);
+      })
       .catch(() => {});
   }, []);
-  const createFolder = async (title = "") => {
+  const createFolder = async (parent?: string) => {
     const res = await fetch("/api/folders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title }),
+      body: JSON.stringify({ parent }),
     }).catch(() => null);
     if (!res?.ok) return null;
     const folder: Folder = await res.json();
@@ -317,27 +292,10 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     }).catch(() => {});
   };
   const deleteFolder = (id: string) => {
-    setFolders((prev) => prev.filter((f) => f.id !== id));
-    setProjectsList((prev) =>
-      prev.map((p) => {
-        if (p.folder !== id) return p;
-        const { folder: _old, ...rest } = p;
-        return rest;
-      })
-    );
+    const up = folders.find((f) => f.id === id)?.parent;
+    setFolders((prev) => prev.filter((f) => f.id !== id).map((f) => (f.parent === id ? { ...f, parent: up } : f)));
+    setProjectsList((prev) => prev.map((p) => (p.folder === id ? { ...p, folder: up } : p)));
     fetch(`/api/folders/${id}`, { method: "DELETE" }).catch(() => {});
-  };
-  const reorderFolders = (ids: string[]) => {
-    setFolders((prev) => {
-      const byId = new Map(prev.map((f) => [f.id, f]));
-      const set = new Set(ids);
-      return [...ids.map((id) => byId.get(id)).filter((f): f is Folder => !!f), ...prev.filter((f) => !set.has(f.id))];
-    });
-    fetch("/api/folders/reorder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids }),
-    }).catch(() => {});
   };
 
   useEffect(() => {
@@ -374,22 +332,6 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     }
     return grouped;
   }, [comments, activeProjectId]);
-
-  useEffect(() => {
-    if (!activeProjectSlug) {
-      setVariantsData({});
-      return;
-    }
-    fetch(`/api/projects/${activeProjectSlug}/variants`)
-      .then((res) => res.json())
-      .then((variants: BlockVariant[]) => {
-        const grouped: Record<string, BlockVariant[]> = {};
-        for (const v of variants) (grouped[variantBlock(v)] ??= []).push(v);
-        for (const list of Object.values(grouped)) list.sort((a, b) => a.order - b.order);
-        setVariantsData(grouped);
-      })
-      .catch(() => {});
-  }, [activeProjectSlug]);
 
   const [panelMode, setPanelMode] = useState<PanelPresentation>("collapsed");
   const [openMenu, setOpenMenu] = useState<string | number | null>(null);
@@ -500,10 +442,10 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
   // path, so this deletes rather than toggling a `resolved` flag. This is
   // also the *only* way a comment box ever goes away once it has a comment
   // in it: a target with any entry in `commentsData` always renders its box
-  // (see `DraftDocument`/`BlockVersionEditor`/`NoteDetail`), with no close
+  // (see `BlockExpanded`), with no close
   // affordance, so resolving down to zero comments is what makes it
   // disappear. Works the same whether `key` is a block, a section (= a
-  // heading block's id), a note or an alt version.
+  // heading block's id), or a note.
   const resolveComment = (_key: string, id: string) => {
     setComments((prev) => prev.filter((c) => c.id !== id));
     fetch(`/api/comments/${id}`, { method: "DELETE" }).catch(() => {});
@@ -524,75 +466,6 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
         if (comment?.id) setComments((prev) => [...prev, comment]);
       })
       .catch(() => {});
-  };
-
-  // A block's alt versions — side data, never entered into the shared draft
-  // document (see `BlockVariant` in `types.ts` for why). Mirrors the
-  // comments actions above: optimistic local update, fire-and-forget
-  // persistence.
-  const addVariant = (blockId: string, content: DraftPartialBlock) => {
-    if (!activeProjectSlug) return;
-    // Always last: orders can be negative (see `BlockExpanded`), so the
-    // count alone could land in the middle or collide.
-    const order = Math.max(-1, ...(variantsData[blockId] || []).map((v) => v.order)) + 1;
-    fetch(`/api/projects/${activeProjectSlug}/variants`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ block: blockId, content, order }),
-    })
-      .then((res) => res.json())
-      .then((variant: BlockVariant) => {
-        setVariantsData((prev) => ({ ...prev, [blockId]: [...(prev[blockId] || []), variant] }));
-      })
-      .catch(() => {});
-  };
-
-  const updateVariantContent = (variant: BlockVariant, content: DraftPartialBlock) => {
-    if (!activeProjectSlug) return;
-    const blockId = variantBlock(variant);
-    setVariantsData((prev) => ({
-      ...prev,
-      [blockId]: (prev[blockId] || []).map((v) => (v.id === variant.id ? { ...v, content } : v)),
-    }));
-    const timers = variantSaveTimers.current;
-    const existing = timers.get(variant.id);
-    if (existing) clearTimeout(existing);
-    timers.set(
-      variant.id,
-      setTimeout(() => {
-        timers.delete(variant.id);
-        fetch(`/api/projects/${activeProjectSlug}/variants/${variant.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ content }),
-        }).catch(() => {});
-      }, 800),
-    );
-  };
-
-  const reorderVariants = (blockId: string, orders: Record<string, number>) => {
-    if (!activeProjectSlug) return;
-    setVariantsData((prev) => ({
-      ...prev,
-      [blockId]: (prev[blockId] || []).map((v) => (v.id in orders ? { ...v, order: orders[v.id] } : v)),
-    }));
-    for (const [id, order] of Object.entries(orders)) {
-      fetch(`/api/projects/${activeProjectSlug}/variants/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ order }),
-      }).catch(() => {});
-    }
-  };
-
-  const deleteVariant = (variant: BlockVariant) => {
-    if (!activeProjectSlug) return;
-    const blockId = variantBlock(variant);
-    setVariantsData((prev) => ({
-      ...prev,
-      [blockId]: (prev[blockId] || []).filter((v) => v.id !== variant.id),
-    }));
-    fetch(`/api/projects/${activeProjectSlug}/variants/${variant.id}`, { method: "DELETE" }).catch(() => {});
   };
 
   const addNoteToList = (note: Note) => setNotes((prev) => [...prev, note]);
@@ -904,11 +777,6 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     notes,
     research,
     commentsData,
-    variantsData,
-    addVariant,
-    updateVariantContent,
-    reorderVariants,
-    deleteVariant,
     activeProject,
     setActiveProject,
     activeProjectSlug,
@@ -920,12 +788,12 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     addProjectToList,
     removeProjectFromList,
     patchProjectInList,
-    reorderProjectsInList,
+    projectsLoaded,
+    fileProject,
     folders,
     createFolder,
     renameFolder,
     deleteFolder,
-    reorderFolders,
     panelMode,
     openMenu,
     expandedItem,

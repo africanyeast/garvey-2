@@ -3,22 +3,19 @@
 import { useRouter } from "next/navigation";
 import { useWritingOS } from "./context";
 import { useDraftEditor } from "./editor-context";
-import { useAgent } from "./agent";
 import { useSectionPage } from "./sectionPage";
 import { documentToMarkdown } from "./exportDocument";
 import { downloadMarkdown, fileSlug } from "./exportNotes";
 import { projectDisplayTitle, type Project } from "./types";
 import { isListedIn } from "@/lib/store/links";
-import { AGENT_PLUGINS } from "@/lib/plugins/writing-assist/agents";
 
 /** What can be done to the open writing as a whole — shared by the draft
- * header (its ⌃C/⌃D shortcuts) and the document panel (`DocumentPanel`). */
+ * header's menu and its ⌃C/⌃D shortcuts. */
 export function useDocActions({ title, subtitle, brief }: { title: string; subtitle: string; brief: string }) {
   const { activeProjectSlug, addProjectToList, removeProjectFromList, activeProjectId, projectsList, notes, enrichNote, commentsData } =
     useWritingOS();
   const { editor, document: draftDoc } = useDraftEditor();
   const { sectionId } = useSectionPage();
-  const { agent } = useAgent();
   const router = useRouter();
   const section = sectionId ? draftDoc.find((b) => b.id === sectionId) : undefined;
 
@@ -43,7 +40,7 @@ export function useDocActions({ title, subtitle, brief }: { title: string; subti
     fetch(`/api/projects/${activeProjectSlug}`, { method: "DELETE" }).then((res) => {
       if (!res.ok) return;
       removeProjectFromList(activeProjectSlug);
-      router.push("/inbox");
+      router.push("/");
     });
   };
 
@@ -58,7 +55,6 @@ export function useDocActions({ title, subtitle, brief }: { title: string; subti
       id: activeProjectId,
       title: docTitle,
       subtitle,
-      agentLabel: agent ? AGENT_PLUGINS[agent].agent.label : undefined,
       brief,
       attachments: project.attachments,
       document: draftDoc,

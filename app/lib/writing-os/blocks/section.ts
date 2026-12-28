@@ -5,7 +5,7 @@ import { addDefaultPropsExternalHTML, defaultProps } from "@blocknote/core/block
  * A section as it is stored: a top-level `section` block whose text is its
  * title and whose children are the section's blocks. This is the shape on
  * disk and in the joined document the app reads (`sections.ts`), and the
- * shape Preview, Copy and the writing assist see.
+ * shape Preview and Copy see.
  *
  * It is never edited as a block. The writing's page shows each section as
  * a `sectionLink` row, and each section's page has an editor of its own

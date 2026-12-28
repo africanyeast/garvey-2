@@ -5,8 +5,8 @@ import { BlockNoteEditor } from "@blocknote/core";
 import { useCreateBlockNote } from "@blocknote/react";
 import { draftSchema, type DraftBlock, type DraftEditor, type DraftPartialBlock } from "./schema";
 import { SectionDropExtension } from "./sectionDrop";
-import { WritingAssistExtension } from "./writingAssist";
-import { RefineExtension } from "./refine";
+import { useWritingOS } from "./context";
+import { documentEnding } from "./blockText";
 import { DraftPageExtension, refreshRows, type DraftHost, type Page } from "./draftPage";
 import { joinDocument, splitDocument, type SplitDocument } from "./sections";
 
@@ -17,7 +17,7 @@ import { joinDocument, splitDocument, type SplitDocument } from "./sections";
  * writing's own page, where each section is a link row, and each
  * section's blocks. It joins them back into the stored document (the
  * shape on disk, unchanged) for everything that reads the writing —
- * Preview, the notes panel, mentions, the assist — and saves it.
+ * Preview, the notes panel, mentions — and saves it.
  *
  * `DraftPageProvider` makes the editor for the page being shown, from that
  * page's blocks alone. A section's page edits a document that is only
@@ -62,7 +62,7 @@ const HostContext = createContext<HostState | null>(null);
 const PageContext = createContext<PageState | null>(null);
 
 /** Blocks as BlockNote would hand them back: ids, props and children
- * filled in, whatever the disk (or Compose) left out. */
+ * filled in, whatever the disk left out. */
 function normalize(blocks: DraftPartialBlock[]): DraftBlock[] {
   if (!blocks.length) return [];
   return BlockNoteEditor.create({ schema: draftSchema, initialContent: blocks }).document as DraftBlock[];
@@ -86,6 +86,9 @@ export function DraftEditorProvider({
   const live = useRef<{ editor: DraftEditor; page: Page } | null>(null);
   const [doc, setDoc] = useState<DraftBlock[]>(initial);
   const [savedAt, setSavedAt] = useState<string | null>(null);
+  // The home page lists writings by their last edit and shows how each
+  // ends, so a save is passed on to the list too.
+  const { patchProjectInList } = useWritingOS();
   const slug = useRef(projectSlug);
   useEffect(() => {
     slug.current = projectSlug;
@@ -108,13 +111,18 @@ export function DraftEditorProvider({
       setDoc(next);
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => {
-        fetch(`/api/projects/${slug.current}/draft`, {
+        const saving = slug.current;
+        fetch(`/api/projects/${saving}/draft`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(next),
         })
           .then((res) => res.json())
-          .then((body: { updatedAt?: string }) => body.updatedAt && setSavedAt(body.updatedAt))
+          .then((body: { updatedAt?: string }) => {
+            if (!body.updatedAt) return;
+            setSavedAt(body.updatedAt);
+            patchProjectInList(saving, { updatedAt: body.updatedAt, ending: documentEnding(next) });
+          })
           .catch(() => {});
       }, 800);
     };
@@ -157,12 +165,6 @@ export function DraftEditorProvider({
         if (at < 0) return;
         pages.current = { ...p, writing: [...p.writing.slice(0, at + 1), ...blocks, ...p.writing.slice(at + 1)] };
         commit();
-      },
-      putSections: (sections) => {
-        const p = current();
-        const next = { ...p.sections };
-        for (const [id, blocks] of Object.entries(sections)) next[id] = normalize(blocks);
-        pages.current = { ...p, sections: next };
       },
       isBlank: (sectionId) => {
         // Read without joining the open page: rows ask on every redraw.
@@ -235,7 +237,7 @@ export function DraftEditorProvider({
 export function DraftPageProvider({ page, children }: { page: Page; children: ReactNode }) {
   const state = useContext(HostContext);
   if (!state) throw new Error("DraftPageProvider must be used within a DraftEditorProvider");
-  const { host, projectId, contentFor, capture, register } = state;
+  const { host, contentFor, capture, register } = state;
 
   // Comments are whole-block only (`Comment`), outside the editor; the
   // native CommentsExtension stays off (see the `comment-freeze` memory).
@@ -245,10 +247,6 @@ export function DraftPageProvider({ page, children }: { page: Page; children: Re
       initialContent: contentFor(page),
       extensions: [
         DraftPageExtension({ host, page }),
-        // Ghost text and next block — the draft's editor only, not notes or
-        // transcripts.
-        WritingAssistExtension({ projectId }),
-        RefineExtension(),
         // Dropping a block on a section's row: the writing's page only.
         ...(page === null ? [SectionDropExtension()] : []),
       ],
@@ -256,10 +254,6 @@ export function DraftPageProvider({ page, children }: { page: Page; children: Re
     [],
   );
   useLayoutEffect(() => register(editor, page), [editor, page, register]);
-  useEffect(() => {
-    editor.getExtension(WritingAssistExtension)?.setProjectId(projectId);
-    editor.getExtension(RefineExtension)?.setPlace((block) => ({ thing: projectId, block }));
-  }, [editor, projectId]);
 
   const syncDocument = () => capture(page, editor.document);
   return <PageContext.Provider value={{ editor, page, syncDocument }}>{children}</PageContext.Provider>;

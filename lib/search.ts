@@ -4,7 +4,6 @@ import { listNotes } from "./vault/notes";
 import { listResearch } from "./vault/research";
 import { getDraft } from "./vault/draft";
 import { projectDisplayTitle } from "@/app/lib/writing-os/types";
-import type { AgentId } from "@/lib/plugins/writing-assist/agents";
 import type { DraftPartialBlock } from "@/app/lib/writing-os/schema";
 
 export type SearchResultKind = "project" | "note" | "research";
@@ -14,8 +13,6 @@ export type SearchResultWhere = "title" | "brief" | "draft" | "note" | "research
 export interface SearchResult {
   kind: SearchResultKind;
   where: SearchResultWhere;
-  /** A project's type, for its icon. */
-  agent?: AgentId;
   projectSlug: string;
   projectTitle: string;
   /** For a note, its id — the search opens it straight away. */
@@ -106,7 +103,7 @@ export async function searchVault(query: string): Promise<SearchResult[]> {
     projects.map(async (project) => {
       const results: SearchResult[] = [];
       const title = projectDisplayTitle(project);
-      const base = { kind: "project" as const, agent: project.agent, projectSlug: project.slug, projectTitle: title, title };
+      const base = { kind: "project" as const, projectSlug: project.slug, projectTitle: title, title };
 
       const heading = [title, project.subtitle].filter(Boolean).join(" — ");
       if (heading.toLowerCase().includes(qLower)) {

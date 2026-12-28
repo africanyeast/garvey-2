@@ -1,22 +1,18 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Can, Check, ChevronRight, ClipboardCopy, Copy, CopyPlus, Download, EllipsisVertical, ExternalLink, Eye, FileOutput, FileText, History, Keyboard, Pencil, Sparkles, StickyNotes, Wand2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Can, ChevronRight, ClipboardCopy, Copy, CopyPlus, Download, EllipsisVertical, Eye, FileOutput, FileText, History, Keyboard, Pencil, StickyNotes } from "lucide-react";
 import { useWritingOS } from "@/app/lib/writing-os/context";
 import { useDraftEditor } from "@/app/lib/writing-os/editor-context";
-import { useAgent } from "@/app/lib/writing-os/agent";
-import { AGENT_IDS, AGENT_PLUGINS, writingIcon, type AgentId } from "@/lib/plugins/writing-assist/agents";
-import { blockPlainText, documentPlainText } from "@/app/lib/writing-os/blockText";
+import { blockPlainText } from "@/app/lib/writing-os/blockText";
 import { useSectionPage } from "@/app/lib/writing-os/sectionPage";
 import { DraftDocument } from "@/app/components/draft/DraftDocument";
-import { TitleSuggest } from "@/app/components/draft/TitleSuggest";
 import { formatRelativeClient } from "@/app/lib/writing-os/time";
 import { Toast } from "@/app/components/shared/Toast";
 import { MenuFlyoutRow, MenuRow } from "@/app/components/shared/MenuRow";
 import { DropdownMenu } from "@/app/components/shared/DropdownMenu";
 import { ConfirmDialog } from "@/app/components/shared/ConfirmDialog";
 import { VersionHistory } from "@/app/components/draft/VersionHistory";
-import { WritingAssistExtension } from "@/app/lib/writing-os/writingAssist";
 import { useDocActions } from "@/app/lib/writing-os/useDocActions";
 
 /** The draft header's icon buttons (Brief, notes & research, ⋮): one size,
@@ -38,11 +34,8 @@ export function DraftEditor({
   onTitleChange,
   onSubtitleChange,
   onOpenBrief,
-  onOpenPlugins,
   onOpenShortcuts,
   brief,
-  typePicker,
-  suggestFor,
 }: {
   title: string;
   subtitle: string;
@@ -50,22 +43,12 @@ export function DraftEditor({
   onTitleChange: (text: string) => void;
   onSubtitleChange: (text: string) => void;
   onOpenBrief: () => void;
-  onOpenPlugins: () => void;
   onOpenShortcuts: () => void;
-  /** The brief, for the agent's actions (a tweet's "Open reply on X"). */
+  /** The brief, for the export. */
   brief: string;
-  /** A new, empty writing's start (Document or an agent), shown in place
-   * of its body until one is picked. */
-  typePicker?: ReactNode;
-  /** The writing's id, while "Suggest titles" is on for it: a "Suggest"
-   * beside the title (and a document's subtitle). */
-  suggestFor?: string;
 }) {
-  // The writing's agent (artifacts/AGENTS_SPEC.md): its info line and
-  // actions while its plugin is on, and "Set as…" to change it.
-  const { agent, declaration, setAgent } = useAgent();
   const { stop, setDocMode, docMode, panelMode, setPanelMode, openMenu, toggleMenu, closeMenu, activeProjectSlug } = useWritingOS();
-  const { editor, document: draftDoc, draft } = useDraftEditor();
+  const { document: draftDoc, draft } = useDraftEditor();
   const { copyText, duplicate, trash, copyForLLM, downloadForLLM } = useDocActions({ title, subtitle, brief });
   const [historyOpen, setHistoryOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -134,15 +117,11 @@ export function DraftEditor({
   });
 
   const notesShown = panelMode !== "collapsed";
-  // "Set as…": none, or each agent.
-  const settable: Array<AgentId | undefined> = [undefined, ...AGENT_IDS];
   /** A menu row's action, then the menu shuts. */
   const run = (fn: () => void) => () => {
     fn();
     closeMenu();
   };
-  const draftText = documentPlainText(draftDoc);
-  const info = declaration?.info?.(draftText);
 
   return (
     <>
@@ -162,9 +141,8 @@ export function DraftEditor({
             </nav>
           ) : (
           <div className="min-w-[0] flex-1">
-            <div className="group relative mb-[6px]">
-              {/* Keyed by the text so a picked suggestion, or a title the
-               * server set, replaces whatever was typed into the DOM. */}
+            <div className="mb-[6px]">
+              {/* Keyed by the text so a title the server set replaces whatever was typed into the DOM. */}
               <div
                 key={title}
                 contentEditable
@@ -175,10 +153,9 @@ export function DraftEditor({
               >
                 {title}
               </div>
-              {suggestFor && <TitleSuggest project={suggestFor} slot="title" current={title} onPick={onTitleChange} top={7} />}
             </div>
             <div className="flex items-center flex-wrap gap-x-[8px]">
-              <span className="group relative min-w-[0]">
+              <span className="min-w-[0]">
                 <div
                   key={subtitle}
                   contentEditable
@@ -189,7 +166,6 @@ export function DraftEditor({
                 >
                   {subtitle}
                 </div>
-                {suggestFor && <TitleSuggest project={suggestFor} slot="subtitle" current={subtitle} onPick={onSubtitleChange} />}
               </span>
               {updatedAt && (
                 <>
@@ -199,51 +175,6 @@ export function DraftEditor({
                   </span>
                 </>
               )}
-              {agent && (
-                <>
-                  <span className="text-[var(--text-muted)] text-sm select-none">•</span>
-                  {(() => {
-                    const Icon = writingIcon(agent);
-                    return (
-                      <button
-                        onClick={(e) => {
-                          stop(e);
-                          toggleMenu("docmenu");
-                        }}
-                        title={`Set as ${AGENT_PLUGINS[agent].name} · change it in the menu`}
-                        className="inline-flex items-center gap-[4px] bg-transparent border-none p-[0] cursor-pointer text-subtitle text-xs whitespace-nowrap hover:text-[var(--text-primary)]"
-                      >
-                        <Icon size={11} strokeWidth={1.8} />
-                        {AGENT_PLUGINS[agent].agent.label}
-                      </button>
-                    );
-                  })()}
-                </>
-              )}
-              {info && (
-                <>
-                  <span className="text-[var(--text-muted)] text-sm select-none">•</span>
-                  <span
-                    title={info.title}
-                    className={`text-xs whitespace-nowrap tabular-nums ${info.over ? "text-[var(--color-oxblood-500)] font-semibold" : "text-subtitle"}`}
-                  >
-                    {info.text}
-                  </span>
-                </>
-              )}
-              {declaration?.actions?.map((action) => (
-                <span key={action.id} className="contents">
-                  <span className="text-[var(--text-muted)] text-sm select-none">•</span>
-                  <button
-                    onClick={() => window.open(action.href({ brief, text: draftText }), "_blank", "noopener")}
-                    title={action.title}
-                    className="inline-flex items-center gap-[4px] bg-transparent border-none p-[0] cursor-pointer text-subtitle text-xs whitespace-nowrap hover:text-[var(--text-primary)]"
-                  >
-                    {action.label({ brief, text: draftText })}
-                    <ExternalLink size={11} strokeWidth={1.8} />
-                  </button>
-                </span>
-              ))}
             </div>
           </div>
           )}
@@ -275,27 +206,18 @@ export function DraftEditor({
           >
             <EllipsisVertical size={16} strokeWidth={1.7} />
           </button>
-          {/* One flat list; Export's and Set as's options fly out on hover.
+          {/* One flat list; Export's options fly out on hover.
            * Move to trash comes last. */}
           {menuOpen && menuAt && (
             <DropdownMenu at={menuAt} className="w-[210px]">
-              {!typePicker && (
-                <MenuRow
-                  icon={docMode === "edit" ? Eye : Pencil}
-                  label={docMode === "edit" ? "Preview" : "Edit"}
-                  shortcut="Ctrl+P"
-                  onClick={run(togglePreview)}
-                />
-              )}
-              {!typePicker && docMode === "edit" && (
-                <MenuRow
-                  icon={Wand2}
-                  label={section ? "Compose section" : "Compose"}
-                  onClick={run(() => editor.getExtension(WritingAssistExtension)?.askCompose(sectionId ? { kind: "section", id: sectionId } : { kind: "draft" }))}
-                />
-              )}
+              <MenuRow
+                icon={docMode === "edit" ? Eye : Pencil}
+                label={docMode === "edit" ? "Preview" : "Edit"}
+                shortcut="Ctrl+P"
+                onClick={run(togglePreview)}
+              />
               <MenuRow icon={CopyPlus} label="Duplicate" shortcut="Ctrl+D" onClick={run(duplicate)} />
-              {!typePicker && <MenuRow icon={History} label="Version history" onClick={run(() => setHistoryOpen(true))} />}
+              <MenuRow icon={History} label="Version history" onClick={run(() => setHistoryOpen(true))} />
               <MenuRow
                 icon={Copy}
                 label={section ? "Copy section" : "Copy"}
@@ -305,35 +227,18 @@ export function DraftEditor({
                   showToast("Copied");
                 })}
               />
-              {!typePicker && (
-                <MenuFlyoutRow icon={FileOutput} label="Export">
-                  {/* The whole writing for an LLM: brief, draft, notes and
-                   * open comments (`exportDocument.ts`). */}
-                  <MenuRow
-                    icon={ClipboardCopy}
-                    label="Copy as markdown"
-                    onClick={run(() => {
-                      if (copyForLLM()) showToast("Copied with brief & notes");
-                    })}
-                  />
-                  <MenuRow icon={Download} label="Download markdown" onClick={run(downloadForLLM)} />
-                </MenuFlyoutRow>
-              )}
-              {/* What the writing is set as: changing it rewrites nothing. */}
-              {!typePicker && (
-                <MenuFlyoutRow icon={writingIcon(agent)} label="Set as" value={agent ? AGENT_PLUGINS[agent].agent.label : "Document"}>
-                  {settable.map((a) => (
-                    <MenuRow
-                      key={a ?? "none"}
-                      icon={a === agent ? Check : writingIcon(a)}
-                      label={a ? AGENT_PLUGINS[a].agent.label : "Document"}
-                      active={a === agent}
-                      onClick={run(() => setAgent(a))}
-                    />
-                  ))}
-                </MenuFlyoutRow>
-              )}
-              <MenuRow icon={Sparkles} label="Plugins" onClick={run(onOpenPlugins)} />
+              <MenuFlyoutRow icon={FileOutput} label="Export">
+                {/* The whole writing for an LLM: brief, draft, notes and
+                 * open comments (`exportDocument.ts`). */}
+                <MenuRow
+                  icon={ClipboardCopy}
+                  label="Copy as markdown"
+                  onClick={run(() => {
+                    if (copyForLLM()) showToast("Copied with brief & notes");
+                  })}
+                />
+                <MenuRow icon={Download} label="Download markdown" onClick={run(downloadForLLM)} />
+              </MenuFlyoutRow>
               <MenuRow icon={Keyboard} label="Shortcuts" onClick={run(onOpenShortcuts)} />
               <MenuRow icon={Can} label="Move to trash" onClick={run(() => setDeleteConfirmOpen(true))} />
             </DropdownMenu>
@@ -341,7 +246,7 @@ export function DraftEditor({
         </div>
       </div>
 
-      {typePicker ?? <DraftDocument />}
+      <DraftDocument />
       <Toast message={toast} />
       {historyOpen && activeProjectSlug && (
         <VersionHistory

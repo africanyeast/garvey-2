@@ -49,15 +49,15 @@ export function TrashScreen() {
   };
 
   const tabs: TabItem<TrashTab>[] = [
-    { key: "projects", label: "Projects", count: projects.length },
-    { key: "inbox", label: "Inbox", count: captures.length },
+    { key: "projects", label: "Writings", count: projects.length },
+    { key: "inbox", label: "Notes", count: captures.length },
   ];
 
   return (
-    <div className="max-w-[900px] my-[0] mx-[auto] pt-[44px] px-[48px] pb-[0] flex flex-col h-[100%]">
+    <div className="max-w-[900px] my-[0] mx-[auto] pt-[28px] px-[48px] pb-[0] flex flex-col h-[100%]">
       <div className="mb-[8px] shrink-0">
         <h1 className={`font-sans text-3xl font-semibold leading-tight text-[var(--text-primary)] mt-[0] mx-[0] mb-[6px]`}>Trash</h1>
-        <p className={`text-subtitle mt-[0] mx-[0]`}>Deleted projects, replies, inbox captures and research. Restore anything you didn&apos;t mean to delete.</p>
+        <p className={`text-subtitle mt-[0] mx-[0]`}>Deleted writings, notes and research. Restore anything you didn&apos;t mean to delete.</p>
       </div>
 
       <Tabs tabs={tabs} value={tab} onChange={setTab} className="mt-[16px] mb-[4px]" />
@@ -65,7 +65,7 @@ export function TrashScreen() {
       <div className="flex-1 overflow-y-auto overscroll-contain pt-[6px] flex flex-col divide-y divide-[var(--border-default)]">
         {tab === "projects" && (
           <>
-            {projects.length === 0 && <div className="text-xs font-medium text-[var(--text-muted)] py-[16px]">No trashed projects.</div>}
+            {projects.length === 0 && <div className="text-xs font-medium text-[var(--text-muted)] py-[16px]">No trashed writings.</div>}
             {projects.map((project) => (
               <div key={project.id} className="flex items-center gap-[10px] py-[13px]">
                 <Can size={15} className="shrink-0 text-[var(--text-muted)]" />
@@ -85,7 +85,7 @@ export function TrashScreen() {
 
         {tab === "inbox" && (
           <>
-            {captures.length === 0 && <div className="text-xs font-medium text-[var(--text-muted)] py-[16px]">No trashed inbox items.</div>}
+            {captures.length === 0 && <div className="text-xs font-medium text-[var(--text-muted)] py-[16px]">No trashed notes.</div>}
             {captures.map((capture) => (
               <div key={capture.id} className="flex items-start gap-[10px] py-[13px]">
                 <Can size={15} className="shrink-0 mt-[2px] text-[var(--text-muted)]" />

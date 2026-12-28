@@ -38,8 +38,7 @@ const briefDictionary = {
  * as the draft and notes — so there's no separate view and edit mode.
  * Markdown shortcuts format as you type (`# `, `- `, `1. `, `> `, `**`),
  * `/` opens the block menu, selecting text shows the formatting toolbar,
- * and pasted markdown arrives formatted. Stored as markdown, so plugins
- * still read it as plain text. Autosaved `AUTOSAVE_DELAY` after the last
+ * and pasted markdown arrives formatted. Stored as markdown. Autosaved `AUTOSAVE_DELAY` after the last
  * edit and on leaving the field.
  */
 function BriefText({ initial, onCommit }: { initial: string; onCommit: (text: string) => void }) {
@@ -108,20 +107,16 @@ type FileState = "reading" | "unread";
  * assistant's memory of it, and anything it replies to (a post link, a
  * pasted message) — and its files. Files are dropped anywhere, pasted, or
  * picked, and kept in the vault; a screenshot is read as it lands, and its
- * text kept on it, so every plugin reads it with the brief while the writer
- * still sees the image.
+ * text kept on it.
  */
 export function ProjectBrief({
   brief,
   onBriefChange,
-  readerChip,
   attachments,
   onAttachmentsChange,
 }: {
   brief: string;
   onBriefChange: (text: string) => void;
-  /** What the type's brief reader found in it ("Replying to @tola"). */
-  readerChip?: string;
   attachments: Attachment[];
   onAttachmentsChange: (attachments: Attachment[]) => void;
 }) {
@@ -210,11 +205,6 @@ export function ProjectBrief({
         </div>
         <BriefText initial={brief} onCommit={onBriefChange} />
 
-        {readerChip && (
-          <p role="status" className="mt-[10px] mb-[0] inline-flex items-center gap-[6px] text-xs font-medium rounded-sm border border-[var(--border-default)] bg-[var(--surface-chip)] py-[3px] px-[8px] text-[var(--text-secondary)]">
-            {readerChip}
-          </p>
-        )}
         <AttachmentList attachments={attachments} onSetTranscription={setTranscription} />
         {attachments.length > 0 && (
           <ul className="list-none m-[0] mt-[10px] p-[0] flex flex-wrap gap-[6px]">

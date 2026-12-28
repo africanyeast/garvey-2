@@ -17,8 +17,8 @@ import { ConfirmDialog } from "@/app/components/shared/ConfirmDialog";
  * position; it's applied alone (not alongside a default `relative`) so a
  * caller's `absolute ...` isn't fighting a baked-in `position` utility.
  *
- * "Move to trash" confirms through the same `ConfirmDialog` the sidebar
- * uses for deleting a project — one shared yes/no component for every
+ * "Move to trash" confirms through the same `ConfirmDialog` the home
+ * page uses for a writing — one shared yes/no component for every
  * destructive action, not a second one-off for notes.
  *
  * `onToggleResolved` adds "Close note" / "Reopen note" — for the opened

@@ -1,6 +1,5 @@
 import { query, type McpSdkServerConfigWithInstance, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { CallCancelled, type CallUsage } from "./client";
-import type { PluginEffort, PluginModel } from "@/lib/plugins/types";
+import { CallCancelled, type CallUsage, type Effort, type Model } from "./client";
 
 // The agent loop (ROADMAP.md; artifacts/RESEARCH_SPEC.md, Phase 2): the same
 // Claude Agent SDK as `complete`, with tools and more than one turn. Like
@@ -29,8 +28,8 @@ export interface AgentToolCall {
 export interface AgentOptions {
   system: string;
   prompt: string;
-  model: PluginModel;
-  effort: PluginEffort;
+  model: Model;
+  effort: Effort;
   thinking: boolean;
   /** Built-in Claude Code tools the loop may use (e.g. `WebSearch`). */
   builtinTools: string[];

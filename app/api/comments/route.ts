@@ -6,7 +6,7 @@ export async function GET() {
   return NextResponse.json(await listComments());
 }
 
-/** `on` is the place commented on: `{ id }` for a note or alt version,
+/** `on` is the place commented on: `{ id }` for a note,
  * `{ id, block }` for a block in a project's draft. */
 export async function POST(req: NextRequest) {
   const body = await req.json();

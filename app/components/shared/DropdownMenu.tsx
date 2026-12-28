@@ -5,7 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 /**
  * The single dropdown-menu shell behind every app-styled popover of
  * MenuRows — the document header's Preview/Copy/Duplicate/Shortcuts menu
- * and the sidebar project row's own menu both render inside this, so they
+ * and the home page's row menus both render inside this, so they
  * can only ever look identical.
  */
 export function DropdownMenu({

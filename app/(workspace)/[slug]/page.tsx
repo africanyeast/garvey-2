@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getProject } from "@/lib/vault/project";
 import { getDraft } from "@/lib/vault/draft";
-import { getOSConfig } from "@/lib/vault/config";
 import { DraftScreen } from "@/app/components/draft/DraftScreen";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
@@ -14,16 +13,9 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
   const { slug } = await params;
   const project = await getProject(slug);
   if (!project) notFound();
-  const [initialDocument, config] = await Promise.all([getDraft(slug), getOSConfig()]);
+  const initialDocument = await getDraft(slug);
   // `?section=` and `?block=` are read on the client: they pick which page
   // of the writing shows (and which block opens) without a server round trip.
 
-  return (
-    <DraftScreen
-      project={project}
-      initialDocument={initialDocument}
-      enabledPlugins={config.plugins}
-      skillsOff={config.skills_off ?? []}
-    />
-  );
+  return <DraftScreen project={project} initialDocument={initialDocument} />;
 }

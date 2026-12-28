@@ -14,14 +14,14 @@ export async function uploadFiles(files: File[]): Promise<Attachment[]> {
   return res.json();
 }
 
-/** The image's text from the OCR plugin, as a transcription to keep on
+/** The image's text (`lib/ocr.ts`), as a transcription to keep on
  * the attachment. Throws when it couldn't be read. */
 export async function readImageText(
   attachment: Attachment,
   opts: { instructions?: string; signal?: AbortSignal } = {}
 ): Promise<AttachmentTranscription> {
   const storedName = decodeURIComponent(attachment.url.split("/").pop() ?? "");
-  const res = await fetch("/api/plugins/ocr", {
+  const res = await fetch("/api/ocr", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ storedName, instructions: opts.instructions }),

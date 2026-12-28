@@ -61,6 +61,17 @@ export function documentPlainText(blocks: DraftPartialBlock[]): string {
   return out.join("\n\n");
 }
 
+/** The last thing written in a document, for picking up where you left
+ * off: its last few blocks of text, up to about `max` characters. */
+export function documentEnding(blocks: DraftPartialBlock[], max = 220): string {
+  const lines = documentPlainText(blocks).split("\n\n").filter(Boolean);
+  let out = "";
+  while (lines.length && out.length < max) out = [lines.pop(), out].filter(Boolean).join("\n");
+  if (out.length <= max) return out;
+  // Cut from the front, at a word, so what is left ends where the writing does.
+  return `…${out.slice(-max).replace(/^\S*\s+/, "")}`;
+}
+
 /**
  * Flattens blocks back down to a markdown string — used to hand a
  * transcription's blocks to a caller that only knows how to

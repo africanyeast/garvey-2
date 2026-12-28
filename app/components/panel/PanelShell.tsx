@@ -37,7 +37,7 @@ const iconButton = "bg-transparent border-none text-[var(--text-muted)] cursor-p
  * The docked/fullscreen chrome shared by every right panel: the "Notes &
  * Research" panel and every expanded block/note/inbox-item view. Docked, it
  * sits beside the main document at a fixed width; fullscreen, it covers the
- * entire viewport (sidebar included) via fixed positioning. Header is just
+ * entire viewport via fixed positioning. Header is just
  * an optional label on the left and expand/restore + close side by side on
  * the right — no left-side icon. Most panels skip the label entirely: just
  * the divider and the close (plus expand/restore where applicable).

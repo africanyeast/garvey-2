@@ -8,8 +8,8 @@ import type { Attachment } from "./types";
 // brief, then the draft as clean prose that reads straight through, then
 // the notes and open comments about it, each pointing back at the section
 // or block it's on by quoting it (block ids mean nothing to a model), then
-// the notes about the writing as a whole. Closed notes and comments, alt
-// versions and research are left out.
+// the notes about the writing as a whole. Closed notes and comments,
+// and research are left out.
 
 export interface ExportableDocNote extends ExportableNote {
   links: Link[];
@@ -26,8 +26,6 @@ export interface ExportableDocument {
   id: string;
   title: string;
   subtitle?: string;
-  /** What the writing is set as (Tweet, Email…), if anything. */
-  agentLabel?: string;
   brief: string;
   attachments?: Attachment[];
   /** The stored document: sections as top-level `section` blocks. */
@@ -139,7 +137,6 @@ export function documentToMarkdown(d: ExportableDocument, opts: { now?: Date } =
   const sectionCount = [...places.values()].filter((p) => p.kind === "section").length;
   const blockCount = places.size - sectionCount;
   const stats = [
-    d.agentLabel ? `Set as: ${d.agentLabel}` : null,
     `${sectionCount} ${sectionCount === 1 ? "section" : "sections"}`,
     `${blockCount} ${blockCount === 1 ? "block" : "blocks"}`,
     `${notes.length} ${notes.length === 1 ? "note" : "notes"}`,

@@ -2,9 +2,8 @@
 
 import { useEffect, useRef, useState, Fragment } from "react";
 import { useRouter } from "next/navigation";
-import { Search, Inbox, Telescope } from "lucide-react";
+import { FileText, Search, Inbox, Telescope } from "lucide-react";
 import type { SearchResult } from "@/lib/search";
-import { writingIcon } from "@/lib/plugins/writing-assist/agents";
 import { useWritingOS } from "@/app/lib/writing-os/context";
 import { flashBlock } from "@/app/lib/writing-os/flashBlock";
 
@@ -130,7 +129,7 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Search across projects, notes and research."
+            placeholder="Search writings, notes and research"
             className="flex-1 bg-transparent border-none outline-none text-sm font-medium text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
           />
         </div>
@@ -142,7 +141,7 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
             </div>
           )}
           {results.map((result, i) => {
-            const Icon = result.kind === "note" ? Inbox : result.kind === "research" ? Telescope : writingIcon(result.agent);
+            const Icon = result.kind === "note" ? Inbox : result.kind === "research" ? Telescope : FileText;
             return (
               <button
                 key={`${result.where}-${result.projectSlug}-${result.noteId ?? result.researchId ?? result.blockId ?? ""}-${i}`}

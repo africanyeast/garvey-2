@@ -14,7 +14,7 @@ const BACK_LABEL: Record<ExpandedItem["kind"], string> = { block: "Back to block
 /**
  * Every expanded view goes through here: one fullscreen shell, one content
  * column, one close/back action. Each kind only supplies its body.
- * - block: the block's versions, its comments and its notes.
+ * - block: the block's text, its comments and its notes.
  * - note: a project note or an inbox capture.
  * - research: a research item (RESEARCH_SPEC.md).
  */

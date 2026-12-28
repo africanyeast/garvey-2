@@ -180,26 +180,6 @@ input {
 
 /* Writing OS interaction helpers */
 
-/* One row for every list of places and things: the sidebar's rows and a
-   new writing's types. Quiet until hovered; the current one keeps the
-   hover's background. Icons take the text's colour. */
-.wos-list-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--text-secondary);
-  background-color: transparent;
-  border: none;
-  cursor: pointer;
-  text-decoration: none;
-  transition: background-color 120ms ease-out, color 120ms ease-out;
-}
-.wos-list-row:hover,
-.wos-list-row[aria-current="page"] {
-  color: var(--text-primary);
-  background-color: var(--surface-hover);
-}
-
 .wos-row .wos-reveal {
   opacity: 0;
   transition: opacity 130ms ease-out;
@@ -380,14 +360,9 @@ body:has(.wos-section-drop) .prosemirror-dropcursor-block {
 .bn-block-content {
   padding-block: 10px;
 }
-/* A block-version mini-editor (`BlockVersionEditor` — one per alt/primary in
-   `BlockExpanded`) is always exactly one block, laid out beside its own
-   drag-grip icon — the grip needs to align with the text's actual first
-   line, which the 10px block padding above would otherwise push down by an
-   amount the grip (positioned against the outer flex row, not this inner
-   padding) can't see. Zero it out here so the grip's own offset only has to
-   account for line-height, not this too. */
-.wos-version-editor .bn-block-content {
+/* A block on its own (`BlockEditor`, in its expanded view): no padding
+   above and below, which only spaces it from its neighbours. */
+.wos-block-editor .bn-block-content {
   padding-block: 0;
 }
 /* A heading needs more air above it than a plain paragraph break — it's
@@ -588,54 +563,6 @@ body:has(.wos-section-drop) .prosemirror-dropcursor-block {
 [contenteditable][data-placeholder]:empty:before {
   content: attr(data-placeholder);
   color: var(--text-muted);
-}
-
-/* Writing assist ghost text (app/lib/writing-os/writingAssist.ts): a
- * ProseMirror widget after the cursor, never document content. */
-.wos-ghost {
-  color: var(--text-muted);
-  opacity: 0.75;
-  pointer-events: none;
-  white-space: pre-wrap;
-}
-.wos-ghost-inspect {
-  pointer-events: auto;
-  margin-left: 4px;
-  font-size: 10px;
-  vertical-align: super;
-  color: var(--text-muted);
-  text-decoration: none;
-  cursor: pointer;
-}
-.wos-ghost-inspect:hover {
-  color: var(--text-secondary);
-}
-
-/* Refine: the selected words while a rewrite is asked for, then struck
- * through beside the suggestion that would replace them (decorations, see
- * app/lib/writing-os/refine.ts). */
-.wos-refine-target {
-  background: rgba(0, 0, 0, 0.06);
-  border-radius: 2px;
-}
-.wos-refine-old {
-  color: var(--text-muted);
-  text-decoration: line-through;
-  text-decoration-color: var(--text-muted);
-}
-.wos-refine-new {
-  color: var(--text-primary);
-  background: rgba(0, 0, 0, 0.05);
-  border-radius: 2px;
-  white-space: pre-wrap;
-  pointer-events: none;
-}
-
-/* What an open Compose card would replace: muted, so the writer sees the
-   card's reach (`writingAssist.ts`). */
-.wos-compose-scope > .bn-block > .bn-block-content {
-  opacity: 0.45;
-  transition: opacity 150ms ease-out;
 }
 
 /* A search result's block, flashed once it's scrolled to (flashBlock.ts). */

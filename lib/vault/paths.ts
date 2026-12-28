@@ -13,12 +13,11 @@ export const VERSION_PATH = path.join(VAULT_DIR, "VERSION");
 /** Every thing — project, note, comment, thread, variant — is one file
  * here, `<id>.md`; see lib/store. */
 export const THINGS_DIR = path.join(VAULT_DIR, "things");
-/** The sidebar's projects (folders of writings), in order. */
+/** The folders writings are filed in. */
 export const FOLDERS_PATH = path.join(VAULT_DIR, "folders.yaml");
 export const OS_DIR = path.join(ROOT, ".os");
-export const STYLES_DIR = path.join(OS_DIR, "styles");
-export const OS_CONFIG_PATH = path.join(OS_DIR, "config.yaml");
-export const DEFAULT_STYLE_PATH = path.join(STYLES_DIR, "default.md");
+/** The writer's style profile, which synonyms read. Optional. */
+export const STYLE_PATH = path.join(OS_DIR, "styles", "default.md");
 
 /** Files attached to a note/inbox item via the composer's file picker —
  * global (not per-project) since inbox captures aren't scoped to a project. */

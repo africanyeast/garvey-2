@@ -6,8 +6,6 @@ import { useWritingOS } from "@/app/lib/writing-os/context";
 import { useDraftEditor } from "@/app/lib/writing-os/editor-context";
 import { useSectionPage } from "@/app/lib/writing-os/sectionPage";
 import { BlockNoteDocument } from "@/app/components/draft/BlockNoteDocument";
-import { NextBlockCard } from "@/app/components/draft/NextBlockCard";
-import { ComposeCard } from "@/app/components/draft/ComposeCard";
 import { RowIconButton } from "@/app/components/shared/RowIconButton";
 import { useBlockCommentHighlight } from "@/app/lib/writing-os/commentHighlight";
 import { draftPageOf } from "@/app/lib/writing-os/draftPage";
@@ -31,9 +29,9 @@ import { draftPageOf } from "@/app/lib/writing-os/draftPage";
  * Comments themselves are never shown inline here — reserving enough width
  * for a readable comment box squeezed the actual writing surface down to
  * something cramped on any normal window size (there's no ambient margin to
- * borrow beside a fixed-width sidebar and an optional dock; see git history
+ * borrow beside an optional dock; see git history
  * for the two attempts that tried). A block's comments only ever render in
- * `BlockExpanded`/`BlockVersionEditor`, which has a whole fullscreen panel
+ * `BlockExpanded`, which has a whole fullscreen panel
  * to work with — both icons below just take the reader there.
  */
 export function DraftDocument() {
@@ -42,8 +40,7 @@ export function DraftDocument() {
   const { openSection } = useSectionPage();
   const containerRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
-  // A section's row opens its page; any other block expands into its
-  // versions view. Sections never take comments.
+  // A section's row opens its page; any other block expands. Sections never take comments.
   const isSection = (id: string) => editor.getBlock(id)?.type === "sectionLink";
   const expand = (id: string) => (isSection(id) ? openSection(id) : openExpanded("block", id));
 
@@ -218,8 +215,6 @@ export function DraftDocument() {
         />
       )}
       <BlockNoteDocument editor={editor} onChange={syncDocument} />
-      <NextBlockCard editor={editor} />
-      <ComposeCard editor={editor} />
 
       {/* Two fixed columns in the right gutter: the block's markers (always
        * shown; the count is in their tooltips), stacked notes first, then comments; and
@@ -275,8 +270,8 @@ export function DraftDocument() {
 /**
  * A section's page title: the section's name, at the writing title's
  * scale, outside the editor (the editor holds only the section's text).
- * Edited in place; the row on the writing's page, the breadcrumb and the
- * sidebar follow as it's typed. Enter or ArrowDown at its end goes into
+ * Edited in place; the row on the writing's page, and the breadcrumb
+ * follow as it's typed. Enter or ArrowDown at its end goes into
  * the text.
  */
 function SectionTitle({ id, titleRef, onEnter }: { id: string; titleRef: RefObject<HTMLDivElement | null>; onEnter: () => void }) {

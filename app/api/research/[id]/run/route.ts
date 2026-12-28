@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { researchProgress, startResearchRun, stopResearchRun } from "@/lib/plugins/research";
+import { researchProgress, startResearchRun, stopResearchRun } from "@/lib/research";
 import { vault } from "@/lib/vault/store";
 import { liveResearch, updateResearch } from "@/lib/vault/research";
 import { toResearch } from "@/lib/vault/shapes";

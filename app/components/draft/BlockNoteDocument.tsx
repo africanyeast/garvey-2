@@ -42,11 +42,9 @@ import {
   Palette,
   Quote,
   Search,
-  Sparkles,
   Strikethrough,
   Text,
   Underline,
-  Wand2,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ContextType } from "react";
 import { createPortal } from "react-dom";
@@ -55,22 +53,10 @@ import { TextSelection } from "prosemirror-state";
 import { MenuRow } from "@/app/components/shared/MenuRow";
 import { DropdownMenu } from "@/app/components/shared/DropdownMenu";
 import { useClickOutside } from "@/app/hooks/useClickOutside";
-import { addBlockAfter, draftPageOf, fullDocumentOf, removingSections, takeBlocks } from "@/app/lib/writing-os/draftPage";
+import { addBlockAfter, draftPageOf, removingSections, takeBlocks } from "@/app/lib/writing-os/draftPage";
 import { draftSchema, type DraftEditor } from "@/app/lib/writing-os/schema";
-import { useWritingOS } from "@/app/lib/writing-os/context";
 import { useSectionPage } from "@/app/lib/writing-os/sectionPage";
-import type { ComposeScope } from "@/app/lib/writing-os/writingAssist";
-import { useSkillOffered } from "@/app/lib/writing-os/assistSkills";
-
-/** The draft editor's writing assist, where there is one (not in a note's
- * editor or a version's). */
-type AssistApi = { askNextBlock?: () => void; askCompose?: (scope: ComposeScope) => void };
-const assistOf = (editor: DraftEditor) => editor.getExtension("wosWritingAssist") as AssistApi | undefined;
-/** The selected blocks Compose can take: not a section's row (a section
- * is composed on its own page). */
-const composableIds = (editor: DraftEditor) => (editor.getSelection()?.blocks ?? []).filter((b) => b.type !== "sectionLink").map((b) => b.id);
-import { RefineExtension } from "@/app/lib/writing-os/refine";
-import { RefinePopover } from "@/app/components/draft/RefinePopover";
+import { blockPlainText } from "@/app/lib/writing-os/blockText";
 
 /**
  * Centres the grip on its block's first line of text, measured, so it lines
@@ -110,7 +96,6 @@ function DraftSideMenu() {
   const editor = useBlockNoteEditor(draftSchema);
   const sideMenu = useExtension(SideMenuExtension);
   const block = useExtensionState(SideMenuExtension, { selector: (s) => s?.block });
-  const offered = useSkillOffered(useWritingOS().activeProjectId);
   const [open, setOpen] = useState<"down" | "up" | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const close = () => {
@@ -130,13 +115,6 @@ function DraftSideMenu() {
     fn();
     close();
   };
-  // Compose this block, or every block of a selection it is part of.
-  const compose = isSection || !offered("compose") ? undefined : assistOf(editor)?.askCompose;
-  const composeScope = (): ComposeScope => {
-    const selected = composableIds(editor);
-    return { kind: "blocks", ids: selected.includes(block.id) ? selected : [block.id] };
-  };
-
   return (
     <Components.SideMenu.Root className="bn-side-menu">
       <Components.SideMenu.Button
@@ -193,7 +171,6 @@ function DraftSideMenu() {
                     />
                   ))}
                 {(here || sections.length > 0) && <div className="h-px bg-[var(--border-default)] my-[4px]" />}
-                {compose && <MenuRow icon={Wand2} label="Compose" onClick={() => act(() => compose(composeScope()))} />}
                 <MenuRow icon={Trash2} label="Delete block" onClick={() => act(() => editor.removeBlocks([block.id]))} />
               </>
             )}
@@ -213,25 +190,13 @@ function DraftSideMenu() {
  * way paragraph/heading/list items do.
  */
 function DraftSlashMenu({ findWord }: { findWord: boolean }) {
-  const { activeProjectId } = useWritingOS();
   const editor = useBlockNoteEditor(draftSchema);
   const popover = useContext(SuggestPopoverContext);
-  // Only the draft's editor has the writing assist.
-  const assist = assistOf(editor);
-  const offered = useSkillOffered(activeProjectId);
   // A section is a page of the writing, made from the writing's own page
   // (one level: not inside a section's page), and opened once made.
   const { openSection } = useSectionPage();
   const draftPage = draftPageOf(editor);
-  const sectionId = draftPage?.page ?? null;
   const offerSection = !!draftPage && draftPage.page === null;
-  // Compose: a section's page composes that section; a writing without
-  // sections (an empty one too) composes the whole writing.
-  const composeScope = (): ComposeScope | null => {
-    if (sectionId) return { kind: "section", id: sectionId };
-    return editor.document.every((b) => b.type !== "sectionLink") ? { kind: "draft" } : null;
-  };
-
   return (
     <SuggestionMenuController
       triggerCharacter="/"
@@ -251,46 +216,15 @@ function DraftSlashMenu({ findWord }: { findWord: boolean }) {
                   },
                 ]
               : []),
-            ...(assist?.askNextBlock && offered("next-block")
-              ? [
-                  {
-                    key: "continue-writing",
-                    title: "Continue writing",
-                    subtext: "Suggest the next paragraph, with an optional instruction (⌃J)",
-                    aliases: ["ai", "next", "paragraph", "suggest", "write"],
-                    group: "Writing assist",
-                    icon: <Sparkles size={18} />,
-                    onItemClick: () => assist.askNextBlock!(),
-                  },
-                ]
-              : []),
-            ...(assist?.askCompose && offered("compose") && composeScope()
-              ? [
-                  {
-                    key: "compose",
-                    title: sectionId ? "Compose section" : "Compose",
-                    subtext: sectionId
-                      ? "Turn this section's rough notes into finished writing"
-                      : "Write the whole piece from your brief, notes and sketch",
-                    aliases: ["ai", "draft", "rewrite", "clean", "polish", "notes"],
-                    group: "Writing assist",
-                    icon: <Wand2 size={18} />,
-                    onItemClick: () => {
-                      const scope = composeScope();
-                      if (scope) assist.askCompose!(scope);
-                    },
-                  },
-                ]
-              : []),
             // Needs the popover host, which only a commentable editor renders.
-            ...(findWord && popover && offered("contextual-suggest")
+            ...(findWord && popover
               ? [
                   {
                     key: "find-word",
                     title: "Find a word or phrase",
                     subtext: "Describe a word, phrase or idiom you can't find",
                     aliases: ["word", "idiom", "phrase", "synonym", "expression", "vocabulary"],
-                    group: "Writing assist",
+                    group: "Words",
                     icon: <Search size={18} />,
                     onItemClick: () => {
                       popover.setAsking(cursorRect(editor));
@@ -301,14 +235,14 @@ function DraftSlashMenu({ findWord }: { findWord: boolean }) {
                     title: "Synonyms",
                     subtext: "Alternatives for the word before the cursor",
                     aliases: ["synonym", "alternative", "thesaurus", "replace", "word"],
-                    group: "Writing assist",
+                    group: "Words",
                     icon: <BookA size={18} />,
                     onItemClick: () => {
                       const target = selectWordBeforeCursor(editor);
                       // Nothing to replace: let the writer describe what they want.
                       if (!target) return popover.setAsking(cursorRect(editor));
                       const signal = popover.setSuggesting(target.rect, { selection: target.word });
-                      void fetchSuggestions(editor, popover, { selection: target.word }, signal, activeProjectId);
+                      void fetchSuggestions(editor, popover, { selection: target.word }, signal);
                     },
                   },
                 ]
@@ -546,25 +480,22 @@ const SuggestPopoverContext = createContext<{
 } | null>(null);
 
 /**
- * Runs the writing assist's `contextual-suggest` skill and puts the outcome in the popover.
+ * Asks for synonyms (`lib/synonyms.ts`) and puts the outcome in the popover.
  * A selection alone asks for synonyms; an instruction ("an idiom for being
  * stuck between two bad options") asks for what the writer describes. Either
- * way the harness reads only the cursor's block, from this editor's live
- * document (which can be ahead of the last save).
+ * way only the text of the cursor's block goes with it.
  */
 async function fetchSuggestions(
   editor: DraftEditor,
   popover: NonNullable<ContextType<typeof SuggestPopoverContext>>,
   request: { selection?: string; instruction?: string },
   signal: AbortSignal,
-  projectId: string | null,
 ) {
-  const cursor = { block: editor.getTextCursorPosition().block.id };
   try {
-    const res = await fetch("/api/plugins/writing-assist", {
+    const res = await fetch("/api/synonyms", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ skill: "contextual-suggest", ...request, projectId, cursor, document: fullDocumentOf(editor) }),
+      body: JSON.stringify({ ...request, block: blockPlainText(editor.getTextCursorPosition().block) }),
       signal,
     });
     if (!res.ok) throw new Error();
@@ -589,8 +520,8 @@ function cursorRect(editor: DraftEditor): DOMRect {
   return new DOMRect(caret.left + 6, caret.top - 8, 0, 0);
 }
 
-/** The word just before the caret (a slash-menu entry has no selection to
- * give the plugin), selected so that picking a suggestion replaces it.
+/** The word just before the caret (a slash-menu entry has no selection),
+ * selected so that picking a suggestion replaces it.
  * Null if the caret isn't right after a word. */
 function selectWordBeforeCursor(editor: DraftEditor): { word: string; rect: DOMRect } | null {
   const view = editor.prosemirrorView;
@@ -724,19 +655,16 @@ function SuggestPopover({
 }
 
 /**
- * "Suggest synonyms" — the `contextual-suggest` skill's selection-triggered
- * variant. Just the trigger row: the fetch's result lives in
+ * "Suggest synonyms", for one selected word. Just the trigger row: the fetch's result lives in
  * `SuggestPopoverContext` (see above) rather than local state, and
  * `SuggestPopoverHost` — a sibling of the toolbar, not a descendant — is what
  * actually renders the popover, so it survives the toolbar closing.
  */
 function SynonymMenuItem() {
-  const { activeProjectId } = useWritingOS();
   const editor = useBlockNoteEditor(draftSchema);
   const formattingToolbar = useExtension(FormattingToolbarExtension, { editor });
   const popover = useContext(SuggestPopoverContext)!;
-  const offered = useSkillOffered(activeProjectId);
-  // Synonyms are for one word; a longer selection is Refine's.
+  // Synonyms are for one word.
   const oneWord = useEditorState({
     editor,
     selector: ({ editor }) => /^[\p{L}\p{N}][\p{L}\p{N}'’-]*$/u.test(editor.getSelectedText().trim()),
@@ -754,73 +682,11 @@ function SynonymMenuItem() {
     formattingToolbar.store.setState(false);
     const signal = popover.setSuggesting(anchorRect, { selection });
 
-    await fetchSuggestions(editor, popover, { selection }, signal, activeProjectId);
+    await fetchSuggestions(editor, popover, { selection }, signal);
   }
 
-  if (!oneWord || !offered("contextual-suggest")) return null;
+  if (!oneWord) return null;
   return <MenuRow icon={BookA} label="Suggest synonyms" onClick={open} />;
-}
-
-/**
- * "Refine" — the `refine` plugin, for the selected words of one block. Only
- * in an editor that has `RefineExtension` (the draft and its block
- * versions), and only while the selection lies within one block's text.
- * The toolbar closes so `RefinePopover` takes its place.
- */
-function RefineMenuItem() {
-  const editor = useBlockNoteEditor(draftSchema);
-  const formattingToolbar = useExtension(FormattingToolbarExtension, { editor });
-  const refine = editor.getExtension(RefineExtension);
-  const offered = useSkillOffered(useWritingOS().activeProjectId);
-  const inOneBlock = useEditorState({
-    editor,
-    selector: ({ editor }) => {
-      const { $from, $to, empty } = editor.prosemirrorState.selection;
-      return !empty && $from.sameParent($to);
-    },
-  });
-  if (!refine || !inOneBlock || !offered("refine")) return null;
-  return (
-    <MenuRow
-      icon={Sparkles}
-      label="Refine"
-      onClick={() => {
-        if (refine.open()) formattingToolbar.store.setState(false);
-      }}
-    />
-  );
-}
-
-/**
- * "Compose" — for a selection across several blocks (one block's words are
- * Refine's): the blocks it touches, rewritten as finished writing in a card
- * under them.
- */
-function ComposeMenuItem() {
-  const editor = useBlockNoteEditor(draftSchema);
-  const formattingToolbar = useExtension(FormattingToolbarExtension, { editor });
-  const compose = assistOf(editor)?.askCompose;
-  const offered = useSkillOffered(useWritingOS().activeProjectId);
-  const acrossBlocks = useEditorState({
-    editor,
-    selector: ({ editor }) => {
-      const { $from, $to, empty } = editor.prosemirrorState.selection;
-      return !empty && !$from.sameParent($to);
-    },
-  });
-  if (!compose || !acrossBlocks || !offered("compose")) return null;
-  return (
-    <MenuRow
-      icon={Wand2}
-      label="Compose"
-      onClick={() => {
-        const ids = composableIds(editor);
-        if (!ids.length) return;
-        formattingToolbar.store.setState(false);
-        compose({ kind: "blocks", ids });
-      }}
-    />
-  );
 }
 
 /**
@@ -829,7 +695,6 @@ function ComposeMenuItem() {
  * own comment for why that placement matters.
  */
 function SuggestPopoverHost() {
-  const { activeProjectId } = useWritingOS();
   const editor = useBlockNoteEditor(draftSchema);
   const popover = useContext(SuggestPopoverContext)!;
   if (popover.state === "closed" || !popover.anchorRect) return null;
@@ -841,7 +706,7 @@ function SuggestPopoverHost() {
       query={popover.query}
       onAsk={(instruction) => {
         const signal = popover.setSuggesting(popover.anchorRect!, { instruction });
-        void fetchSuggestions(editor, popover, { instruction }, signal, activeProjectId);
+        void fetchSuggestions(editor, popover, { instruction }, signal);
       }}
       onPick={(suggestion) => {
         editor.insertInlineContent(suggestion);
@@ -876,8 +741,6 @@ function CommentFormattingToolbar() {
         <LinkMenuItem />
         <ColorMenuItem />
         <div className="h-px bg-[var(--border-default)] my-[4px]" />
-        <RefineMenuItem />
-        <ComposeMenuItem />
         <SynonymMenuItem />
         {/* "Comment" row disabled for now — selection-anchored comments are
          * being simplified into a single block-level thread system. The
@@ -966,7 +829,6 @@ export function BlockNoteDocument({
         {sideMenu && <SideMenuController sideMenu={DraftSideMenu} floatingUIOptions={SIDE_MENU_POSITION} />}
         {commentable && <FormattingToolbarController formattingToolbar={CommentFormattingToolbar} />}
         {commentable && <SuggestPopoverHost />}
-        {editable && editor.getExtension(RefineExtension) && <RefinePopover />}
         {slashMenu !== false && <DraftSlashMenu findWord={commentable} />}
         {/* The floating "write a comment" composer and the floating thread
          * popover shown when a comment mark is clicked — both are BlockNote's

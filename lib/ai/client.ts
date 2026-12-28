@@ -1,6 +1,8 @@
 import { query, type Options, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ContentBlockParam } from "@anthropic-ai/sdk/resources";
-import type { PluginEffort, PluginModel } from "@/lib/plugins/types";
+
+export type Model = "claude-opus-5" | "claude-sonnet-5" | "claude-haiku-4-5";
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface CompleteImage {
   base64: string;
@@ -22,10 +24,9 @@ export interface CallUsage {
   apiMs: number;
 }
 
-/** What the harness hands every call, beside the plugin's settings: a
+/** What a caller can hand any call: a
  * signal that stops it (the writer moved on, or closed the request), a
- * listener for its words as they arrive, and where its usage goes. Plugins
- * pass it through unread (`...ctx.call`). */
+ * listener for its words as they arrive, and where its usage goes. */
 export interface CallControl {
   signal?: AbortSignal;
   /** Each new piece of text, in order, as the model writes it. */
@@ -37,14 +38,12 @@ export interface CompleteOptions extends CallControl {
   system: string;
   /** The user message. As a list, each part is sent as its own block, most
    * stable first: the API can then read from its cache everything up to a
-   * part where an earlier call ended (see `prompt.ts`). */
+   * part where an earlier call ended. */
   prompt: string | string[];
   images?: CompleteImage[];
-  /** No default on purpose — the caller (a plugin's `run()`, reading its own
-   * manifest) always states these explicitly rather than inheriting a
-   * global guess that may not fit the task. */
-  model: PluginModel;
-  effort: PluginEffort;
+  /** No default on purpose: each caller states what its task needs. */
+  model: Model;
+  effort: Effort;
   thinking: boolean;
 }
 
@@ -61,9 +60,8 @@ async function* singleUserTurn(content: ContentBlockParam[]): AsyncGenerator<SDK
 }
 
 /**
- * The one function in the app that talks to an AI SDK. Every plugin's call
- * goes through this — see lib/plugins/harness.ts for the system-prompt
- * assembly that wraps `system` before it gets here.
+ * One question, one answer. Synonyms, transcription and research's write-ups
+ * go through this; research's searching is `runAgent` (`agent.ts`).
  *
  * This uses the Claude Agent SDK (Claude Code as a library), not the plain
  * `@anthropic-ai/sdk` Messages API — that's deliberate, not a stylistic
@@ -71,15 +69,7 @@ async function* singleUserTurn(content: ContentBlockParam[]): AsyncGenerator<SDK
  * (and this SDK, which *is* Claude Code), never to the Developer Platform
  * API, which is always pay-per-token against a separate billing account
  * regardless of how you authenticate. `tools: []` + `maxTurns: 1` keep this
- * a genuine one-shot completion — no file/bash access, no agent loop —
- * distinct from the future multi-step "agent loop" (see ROADMAP.md), which
- * is the same package used with tools enabled.
- *
- * `model`/`effort`/`thinking` come from the calling plugin's own manifest
- * (`PluginManifest.model`/`.effort`/`.thinking`), not a default here — which
- * model and how much reasoning depth a task needs are per-plugin decisions,
- * unlike style injection, which stays uniform across every plugin on
- * purpose.
+ * a genuine one-shot completion: no file/bash access, no agent loop.
  */
 export async function complete({ system, prompt, images, model, effort, thinking, signal, onText, onUsage }: CompleteOptions): Promise<string> {
   if (signal?.aborted) throw new CallCancelled();
@@ -107,19 +97,19 @@ export async function complete({ system, prompt, images, model, effort, thinking
     thinking: thinking ? { type: "adaptive" } : { type: "disabled" },
     // Without this, Options defaults to loading ALL filesystem settings
     // (user + project + local — "matches CLI defaults"), which means every
-    // plugin call was silently inheriting this repo's own CLAUDE.md/AGENTS.md
+    // call was silently inheriting this repo's own CLAUDE.md/AGENTS.md
     // and global settings as extra context. `[]` is the SDK's own "isolation
-    // mode" — a plugin call is a scoped completion, not a coding session, and
+    // mode" — this is a scoped completion, not a coding session, and
     // has no business reading this project's own agent instructions.
     settingSources: [],
     // `tools: []` and `settingSources: []` still leave the logged-in
     // account's claude.ai connectors (Claude Docs, Notion, Figma…) attached
     // as MCP tools. With a large enough prompt the model reached for one
-    // (a writing-assist call tried to read a Claude Doc and failed on
+    // (one call tried to read a Claude Doc and failed on
     // maxTurns). Only the servers listed here — none.
     strictMcpConfig: true,
     mcpServers: {},
-    // Plugin calls are fire-and-forget completions, not sessions a person
+    // These are fire-and-forget completions, not sessions a person
     // resumes — don't clutter ~/.claude/projects/ with one transcript per
     // synonym lookup.
     persistSession: false,

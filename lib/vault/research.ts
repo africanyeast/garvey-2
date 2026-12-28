@@ -4,14 +4,14 @@ import { parseBody, serializeBody } from "./blocks";
 import { blockPlainText } from "@/app/lib/writing-os/blockText";
 import { byId, insertionsOf, toResearch } from "./shapes";
 import { checkNoteLinks, setNoteLinks } from "./notes";
-import { mergeSuggestions } from "@/lib/plugins/research/leads";
+import { mergeSuggestions } from "@/lib/research/leads";
 import type { Research, ResearchFinding, ResearchFollowup, ResearchInsertion, ResearchRunStats, ResearchStatus, ResearchSuggestion } from "@/app/lib/writing-os/types";
 import type { DraftPartialBlock } from "@/app/lib/writing-os/schema";
 
 // Research (artifacts/RESEARCH_SPEC.md): its own kind of thing, tagged
 // exactly like a note (the same `filed-under` / `about` links, checked by
 // the same code). The brief is the writer's free text, block JSON in the
-// header; the findings are the body. A run (Phase 2, lib/plugins/research)
+// header; the findings are the body. A run (Phase 2, lib/research)
 // saves each finding to the header as it is recorded, then writes the body
 // from them; a later run's write-up waits in `proposal` for the writer.
 

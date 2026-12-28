@@ -8,8 +8,7 @@ import type { DraftBlock, DraftEditor } from "./schema";
  * What a page's editor can reach beyond its own blocks: the rest of the
  * writing, held by `DraftEditorProvider` (`editor-context.tsx`). Every
  * page has its own editor, and only one is mounted at a time, so anything
- * that crosses pages (moving a block into a section, the whole writing for
- * the assist) goes through here as data, never through another editor.
+ * that crosses pages (moving a block into a section) goes through here as data, never through another editor.
  */
 export interface DraftHost {
   /** The whole writing as stored, every page joined, the open page's
@@ -21,8 +20,6 @@ export interface DraftHost {
   addToSection(sectionId: string, blocks: DraftBlock[], at: "start" | "end"): void;
   /** Puts blocks on the writing's page, just after a section's row. */
   addAfterSection(sectionId: string, blocks: DraftBlock[]): void;
-  /** Sets sections' blocks wholesale (Compose writing a whole piece). */
-  putSections(sections: Record<string, DraftBlock[]>): void;
   /** Whether nothing is written in a section yet. */
   isBlank(sectionId: string): boolean;
 }
@@ -38,7 +35,7 @@ interface Actions {
 }
 
 /** Meta that lets a transaction remove section rows: deleting a section
- * from its menu, Compose replacing the whole writing, undo/redo. */
+ * from its menu, undo/redo. */
 const allowKey = new PluginKey("wosAllowSectionRemoval");
 const key = new PluginKey("wosDraftPage");
 
@@ -209,11 +206,6 @@ export const DraftPageExtension = createExtension(
  * undefined for any other editor (a note's, a version's, Preview). */
 export function draftPageOf(editor: DraftEditor): { host: DraftHost; page: Page; setActions: (a: Actions) => void } | undefined {
   return editor.getExtension("wosDraftPage") as { host: DraftHost; page: Page; setActions: (a: Actions) => void } | undefined;
-}
-
-/** The whole writing for the assist: every page, not just the one open. */
-export function fullDocumentOf(editor: DraftEditor): DraftBlock[] {
-  return draftPageOf(editor)?.host.fullDocument() ?? editor.document;
 }
 
 /** Takes blocks out of an editor, to put them on another page: their
