@@ -14,6 +14,10 @@ let N: typeof import("./notes");
 let C: typeof import("./comments");
 let D: typeof import("./draft");
 let V: typeof import("./variants");
+let R: typeof import("./research");
+let M: typeof import("./merge");
+let VH: typeof import("./versions");
+let F: typeof import("./folders");
 
 beforeAll(async () => {
   tmp = await mkdtemp(path.join(os.tmpdir(), "vault-test-"));
@@ -27,12 +31,16 @@ beforeAll(async () => {
     if (!(await realpath(path.dirname(VAULT_DIR))).startsWith(await realpath(tmp))) {
       throw new Error(`lib/vault was already loaded for ${VAULT_DIR}; refusing to run vault tests against it`);
     }
-    [P, N, C, D, V] = await Promise.all([
+    [P, N, C, D, V, R, M, VH, F] = await Promise.all([
       import("./project"),
       import("./notes"),
       import("./comments"),
       import("./draft"),
       import("./variants"),
+      import("./research"),
+      import("./merge"),
+      import("./versions"),
+      import("./folders"),
     ]);
   } finally {
     process.chdir(cwd);
@@ -97,6 +105,21 @@ describe("notes, comments and trash on links", () => {
     expect(updated?.links).toEqual([{ rel: "about", to: { id: b.id }, label: "Beta" }]);
   });
 
+  test("pinning a note keeps its time, and unpinning drops the field", async () => {
+    const n = await N.createNote({ body: para("pin me") as never });
+    expect(n.pinned).toBe(false);
+    const file = path.join(tmp, "vault", "things", `${n.id}.md`);
+    const before = (await readFile(file, "utf8")).match(/updated_at: .*/)?.[0];
+    const pinned = await N.updateNote(n.id, { pinned: true });
+    expect(pinned?.pinned).toBe(true);
+    const text = await readFile(file, "utf8");
+    expect(text).toContain("pinned: true");
+    expect(text.match(/updated_at: .*/)?.[0]).toBe(before);
+    const unpinned = await N.updateNote(n.id, { pinned: false });
+    expect(unpinned?.pinned).toBe(false);
+    expect(await readFile(file, "utf8")).not.toContain("pinned");
+  });
+
   test("comments go on a block in a project, nothing else", async () => {
     const onBlock = await C.createComment({ on: { id: a.id, block: "b1" }, text: "block comment" });
     expect(onBlock.links).toEqual([{ rel: "comment-on", to: { id: a.id, block: "b1" }, label: "First block text" }]);
@@ -144,15 +167,15 @@ describe("notes, comments and trash on links", () => {
     expect(restored?.links).toEqual([{ rel: "filed-under", to: { id: b.id }, label: "Beta" }]);
   });
 
-  test("a duplicate's comments and notes point at the copy", async () => {
+  test("a duplicate copies only the text — no notes or comments", async () => {
     await N.createNote({ body: para("in alpha") as never, links: [{ rel: "filed-under", to: { id: a.id, block: "s1" } }] });
+    const variantsBefore = (await V.listVariants(a.slug)).length;
     const copy = await P.duplicateProject(a.slug);
     expect(copy?.title).toBe("Alpha Copy");
-    const comments = await C.listComments();
-    const copyBlockComment = comments.find((c) => c.links[0].to.id === copy!.id);
-    expect(copyBlockComment?.links[0].to.block).toBe("b1");
+    expect((await C.listComments()).some((c) => c.links[0].to.id === copy!.id)).toBe(false);
     const notes = await N.listNotes();
-    expect(notes.filter((n) => n.links[0]?.rel === "filed-under" && n.links[0].to.id === copy!.id).length).toBe(1);
+    expect(notes.some((n) => n.links[0]?.rel === "filed-under" && n.links[0].to.id === copy!.id)).toBe(false);
+    expect((await V.listVariants(copy!.slug)).length).toBe(variantsBefore);
   });
 });
 
@@ -232,5 +255,277 @@ describe("writings and their agents", () => {
     expect(back?.agent).toBe("message");
     expect((await C.listComments()).some((c) => c.text === "too blunt?")).toBe(true);
     expect((await V.listVariants(back!.slug)).length).toBe(1);
+  });
+});
+
+describe("merging notes (MERGE_SPEC.md)", () => {
+  let proj: Awaited<ReturnType<typeof P.createProject>>;
+  let a: string, b: string, c: string, merged: string;
+  const att = { url: "/api/uploads/b.png", name: "b.png", type: "image/png", size: 1 };
+  const image = { type: "image", props: { url: "/api/uploads/x.png" } };
+
+  test("set up a document and three notes", async () => {
+    proj = await P.createProject({ title: "Merge target" });
+    await D.saveDraft(proj.slug, draft as never);
+    a = (await N.createNote({ body: para("Subsidy hit renters first") as never, links: [{ rel: "filed-under", to: { id: proj.id } }] })).id;
+    b = (
+      await N.createNote({
+        body: [...para("Renters felt it before anyone"), image] as never,
+        links: [{ rel: "about", to: { id: proj.id, block: "s1" }, place: "section" }],
+        attachments: [att as never],
+      })
+    ).id;
+    c = (await N.createNote({ body: para("A closed one") as never })).id;
+    await N.updateNote(c, { resolved: true, pinned: true });
+  });
+
+  test("refuses fewer than two live notes", async () => {
+    await expect(M.mergeNotes({ notes: [a] })).rejects.toThrow(StoreError);
+    await expect(M.mergeNotes({ notes: [a, a] })).rejects.toThrow(StoreError);
+    await expect(M.mergeNotes({ notes: [a, "01ZZZZZZZZZZZZZZZZZZZZZZZZ"] })).rejects.toThrow(StoreError);
+  });
+
+  test("makes a new note, verbatim in the order picked, and trashes the rest", async () => {
+    const res = await M.mergeNotes({ notes: [b, a, c] });
+    merged = res.note.id;
+    expect([a, b, c]).not.toContain(merged);
+    expect(res.merged).toEqual([b, a, c]);
+    expect(res.note.merged).toBe(true);
+    expect(res.note.resolved).toBe(false);
+    expect(res.note.pinned).toBe(true);
+    expect(res.note.body).toEqual([...para("Renters felt it before anyone"), image, ...para("Subsidy hit renters first"), ...para("A closed one")] as never);
+    expect(res.note.attachments?.map((x) => x.url)).toEqual([att.url]);
+    // The first note has no filing; the next one's document files it, and
+    // the first note's section tag, in that document, files it there.
+    expect(res.note.links.some((l) => l.rel === "filed-under" && l.to.id === proj.id && l.to.block === "s1")).toBe(true);
+
+    const live = (await N.listNotes()).map((n) => n.id);
+    expect(live).toContain(merged);
+    for (const id of [a, b, c]) expect(live).not.toContain(id);
+    const trashed = await N.listTrashedNotes();
+    for (const id of [a, b, c]) expect(trashed.find((t) => t.id === id)?.links).toContainEqual({ rel: "merged-into", to: { id: merged } });
+  });
+
+  test("unmerge brings every note back as it was and deletes the merged note", async () => {
+    // One was already restored by hand from Trash.
+    await N.restoreNote(a);
+    const res = (await M.unmergeNote(merged))!;
+    expect(new Set(res.restored.map((n) => n.id))).toEqual(new Set([a, b, c]));
+    const byIdMap = new Map((await N.listNotes()).map((n) => [n.id, n]));
+    expect(byIdMap.has(merged)).toBe(false);
+    expect(byIdMap.get(b)!.body).toEqual([...para("Renters felt it before anyone"), image] as never);
+    expect(byIdMap.get(b)!.attachments?.map((x) => x.url)).toEqual([att.url]);
+    expect(byIdMap.get(c)!.resolved).toBe(true);
+    for (const id of [a, b, c]) expect(byIdMap.get(id)!.links.some((l) => l.rel === "merged-into")).toBe(false);
+    expect((await N.listTrashedNotes()).some((t) => t.id === merged)).toBe(false);
+    expect(await M.unmergeNote(merged)).toBeNull();
+    expect(await M.unmergeNote(a)).toBeNull();
+  });
+});
+
+// Inline content as the editor stores it, which search reads.
+const text = (t: string) => [{ type: "paragraph" as const, content: [{ type: "text", text: t, styles: {} }] }];
+
+describe("research (RESEARCH_SPEC.md, Phase 1)", () => {
+  let proj: Awaited<ReturnType<typeof P.createProject>>;
+  let id: string;
+
+  test("a research item is tagged like a note and listed apart from notes", async () => {
+    proj = await P.createProject({ title: "Obidient essay" });
+    await D.saveDraft(proj.slug, draft as never);
+    const notesBefore = (await N.listNotes()).length;
+    const r = await R.createResearch({
+      brief: text("Peter Obi\nHis record as governor of Anambra.") as never,
+      links: [
+        { rel: "filed-under", to: { id: proj.id } },
+        { rel: "about", to: { id: proj.id, block: "s1" }, place: "section" },
+      ],
+    });
+    id = r.id;
+    expect(r.kind).toBe("research");
+    expect(r.status).toBe("idle");
+    expect(r.brief).toEqual(text("Peter Obi\nHis record as governor of Anambra.") as never);
+    expect(r.links[0]).toMatchObject({ rel: "filed-under", to: { id: proj.id }, label: "Obidient essay" });
+    expect(r.links[1]).toMatchObject({ rel: "about", to: { id: proj.id, block: "s1" }, label: "Opening" });
+    expect((await R.listResearch()).map((x) => x.id)).toContain(id);
+    expect(await N.listNotes()).toHaveLength(notesBefore);
+    // The same link checks as a note's.
+    await expect(R.createResearch({ links: [{ rel: "comment-on", to: { id: proj.id } }] })).rejects.toThrow(StoreError);
+  });
+
+  test("the brief and the findings are edited apart; pinning isn't an edit", async () => {
+    const r = (await R.updateResearch(id, { body: text("Findings by hand.") as never }))!;
+    expect(r.body).toEqual(text("Findings by hand.") as never);
+    expect(r.brief).toEqual(text("Peter Obi\nHis record as governor of Anambra.") as never);
+    const raw = await readFile(path.join(tmp, "vault", "things", `${id}.md`), "utf-8");
+    expect(raw).toContain("kind: research");
+    expect(raw).toContain("status: idle");
+    const pinned = (await R.updateResearch(id, { pinned: true }))!;
+    expect(pinned.pinned).toBe(true);
+    expect(await R.updateResearch("01J0000000000000000000000Z", { pinned: true })).toBeNull();
+  });
+
+  test("search finds it by its brief and its findings", async () => {
+    const { searchVault } = await import("@/lib/search");
+    const byBrief = (await searchVault("Anambra")).filter((x) => x.kind === "research");
+    expect(byBrief).toHaveLength(1);
+    expect(byBrief[0]).toMatchObject({ researchId: id, projectSlug: proj.slug, where: "research" });
+    expect((await searchVault("by hand")).some((x) => x.researchId === id)).toBe(true);
+  });
+
+  test("trash and restore, on its own and with its project", async () => {
+    expect(await R.trashResearch(id)).toBe(true);
+    expect((await R.listResearch()).some((x) => x.id === id)).toBe(false);
+    const trashed = (await N.listTrashedNotes()).find((x) => x.id === id)!;
+    expect(trashed.kind).toBe("research");
+    expect(trashed.body).toEqual(text("Peter Obi\nHis record as governor of Anambra.") as never);
+    const back = (await N.restoreNote(id))!;
+    expect("kind" in back && back.kind).toBe("research");
+
+    // Filed under the project, it goes to the trash with it and comes back with it.
+    await P.deleteProject(proj.slug);
+    expect((await R.listResearch()).some((x) => x.id === id)).toBe(false);
+    expect((await N.listTrashedNotes()).some((x) => x.id === id)).toBe(false);
+    await P.restoreProject(proj.id);
+    expect((await R.listResearch()).some((x) => x.id === id)).toBe(true);
+  });
+});
+
+describe("research runs (RESEARCH_SPEC.md, Phase 2)", () => {
+  test("sources are saved once per url; findings are saved with a cites link the client can't drop", async () => {
+    const S = await import("./sources");
+    const { vault } = await import("./store");
+    const store = await vault();
+    const proj = await P.createProject({ title: "Runs essay" });
+    const r = await R.createResearch({ brief: text("Peter Obi") as never, links: [{ rel: "filed-under", to: { id: proj.id } }] });
+
+    const page = { url: "https://www.example.com/obi/#top", title: "Obi", text: "Peter Obi was governor of Anambra State from 2006 to 2014." };
+    const a = await S.saveSource(store, page);
+    const b = await S.saveSource(store, { ...page, url: "https://www.example.com/obi" });
+    expect(b.id).toBe(a.id);
+    expect(a.site).toBe("example.com");
+    expect((await S.findSourceByUrl(store, "https://www.example.com/obi#x"))?.id).toBe(a.id);
+    const raw = await readFile(path.join(tmp, "vault", "things", `${a.id}.md`), "utf-8");
+    expect(raw).toContain("kind: source");
+    expect(raw).toContain("created_by: agent");
+
+    expect(await R.addFinding(r.id, { claim: "Obi governed Anambra 2006–2014.", quote: "governor of Anambra State from 2006 to 2014", source: a.id })).toBe(1);
+    expect(await R.addFinding(r.id, { claim: "Again", quote: "Peter Obi was governor", source: a.id })).toBe(2);
+    let item = (await R.listResearch()).find((x) => x.id === r.id)!;
+    expect(item.findings).toBe(2);
+    expect(item.links.filter((l) => l.rel === "cites")).toEqual([{ rel: "cites", to: { id: a.id } }]);
+
+    // The client sends links as it has them, cites included: kept, not refused.
+    item = (await R.updateResearch(r.id, { links: item.links }))!;
+    expect(item.links.filter((l) => l.rel === "cites")).toHaveLength(1);
+    item = (await R.updateResearch(r.id, { links: item.links.filter((l) => l.rel !== "cites") }))!;
+    expect(item.links.filter((l) => l.rel === "cites")).toHaveLength(1);
+  });
+
+  test("the first write-up is the body; a later one waits as a proposal", async () => {
+    const r = await R.createResearch({ brief: text("Fuel subsidy") as never });
+    expect(await R.saveWriteUp(r.id, text("First write-up") as never)).toBe("body");
+    expect(await R.saveWriteUp(r.id, text("Second write-up") as never)).toBe("proposal");
+    let item = (await R.listResearch()).find((x) => x.id === r.id)!;
+    expect(item.body).toEqual(text("First write-up") as never);
+    expect(item.proposal).toEqual(text("Second write-up") as never);
+    item = (await R.settleProposal(r.id, true))!;
+    expect(item.body).toEqual(text("Second write-up") as never);
+    expect(item.proposal).toBeUndefined();
+    await R.saveWriteUp(r.id, text("Third") as never);
+    item = (await R.settleProposal(r.id, false))!;
+    expect(item.body).toEqual(text("Second write-up") as never);
+    expect(item.proposal).toBeUndefined();
+  });
+
+  test("run state; an item marked running with no run going reads as stopped", async () => {
+    const r = await R.createResearch({ brief: text("x") as never });
+    const run = { turns: 4, searches: 3, reads: 2, tokens: 12000, usd: 0.05 };
+    let item = (await R.setRunState(r.id, { status: "failed", ranAt: "2026-11-05T10:00:00.000Z", run, error: "boom" }))!;
+    expect(item).toMatchObject({ status: "failed", ranAt: "2026-11-05T10:00:00.000Z", run, error: "boom" });
+    item = (await R.setRunState(r.id, { status: "running", error: null }))!;
+    expect(item.status).toBe("stopped");
+    expect(item.error).toBeUndefined();
+  });
+});
+
+describe("version history", () => {
+  test("starts from what was there, coalesces a stretch of writing, and restores without losing anything", async () => {
+    const w = await P.createProject({ title: "Versioned" });
+    // A blank draft has no history.
+    expect(await VH.listVersions(w.id)).toEqual([]);
+    await D.saveDraft(w.slug, para("one") as never);
+    await D.saveDraft(w.slug, para("one two") as never);
+    let list = await VH.listVersions(w.id);
+    expect(list.length).toBe(1);
+    expect((await VH.getVersion(w.id, list[0].id))?.blocks).toEqual(para("one two"));
+
+    // A save past the window starts a new version; an unchanged save adds nothing.
+    const later = new Date(Date.parse(list[0].started) + VH.VERSION_WINDOW_MS + 1000);
+    await VH.recordVersion(w.id, para("one two three") as never, { now: later });
+    await VH.recordVersion(w.id, para("one two three") as never, { now: later });
+    list = await VH.listVersions(w.id);
+    expect(list.map((v) => v.words)).toEqual([3, 2]);
+
+    // Restoring the first: the draft is it again, and the version it
+    // replaced is still in the list, sealed.
+    const first = list[1].id;
+    expect(await D.restoreVersion(w.slug, first)).toEqual(para("one two"));
+    expect(await D.getDraft(w.slug)).toEqual(para("one two"));
+    list = await VH.listVersions(w.id);
+    expect(list.length).toBe(3);
+    expect(list[0].origin).toBe("restored");
+    expect(list[1].sealed).toBe(true);
+    // The next edit goes into the restored version, not over the old one.
+    await D.saveDraft(w.slug, para("one two again") as never);
+    list = await VH.listVersions(w.id);
+    expect(list.length).toBe(3);
+    expect(list[1].words).toBe(3);
+  });
+
+  test("a draft written before history began is kept as the first version", async () => {
+    const w = await P.createProject({ title: "Old" });
+    const store = await (await import("./store")).vault();
+    await store.update(w.id, (t) => ({ ...t, body: JSON.stringify(para("from before")) }), { touch: false });
+    await D.saveDraft(w.slug, para("from now") as never);
+    const list = await VH.listVersions(w.id);
+    expect(list.map((v) => v.origin ?? "")).toEqual(["", "original"]);
+  });
+});
+
+describe("sidebar projects (folders of writings)", () => {
+  test("file writings in a project, reorder, rename, and delete it", async () => {
+    const videos = await F.createFolder("Videos");
+    const essays = await F.createFolder("");
+    expect(essays.title).toBe("Untitled project");
+    expect((await F.listFolders()).map((f) => f.id)).toEqual([essays.id, videos.id]);
+
+    const one = await P.createProject({ title: "Script one", folder: videos.id });
+    const two = await P.createProject({ title: "Script two" });
+    expect(one.folder).toBe(videos.id);
+    expect(two.folder).toBeUndefined();
+
+    // A drag into the project: its whole list, with the folder.
+    await P.reorderProjects([two.slug, one.slug], videos.id);
+    const inVideos = (await P.listProjects()).filter((p) => p.folder === videos.id).map((p) => p.slug);
+    expect(inVideos).toEqual([two.slug, one.slug]);
+
+    // A plain reorder leaves filing alone; null takes it out.
+    await P.reorderProjects([one.slug, two.slug]);
+    expect((await P.getProject(one.slug))?.folder).toBe(videos.id);
+    await P.reorderProjects([one.slug], null);
+    expect((await P.getProject(one.slug))?.folder).toBeUndefined();
+
+    // Editing a writing keeps its project.
+    await P.updateProject(two.slug, { brief: "about the videos" });
+    expect((await P.getProject(two.slug))?.folder).toBe(videos.id);
+
+    await F.reorderFolders([videos.id]);
+    expect((await F.listFolders()).map((f) => f.id)).toEqual([videos.id, essays.id]);
+    expect((await F.renameFolder(essays.id, "  Essays "))?.title).toBe("Essays");
+
+    expect(await F.deleteFolder(videos.id)).toBe(true);
+    expect((await F.listFolders()).map((f) => f.id)).toEqual([essays.id]);
+    expect((await P.getProject(two.slug))?.folder).toBeUndefined();
   });
 });

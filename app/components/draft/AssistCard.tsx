@@ -36,14 +36,17 @@ export interface AssistCardProps {
  * kinds are exactly what accepting it will produce. It fills in read-only as
  * the text streams, then becomes editable; `onMarkdown` reports edits.
  */
-function AssistOutput({
+export function AssistOutput({
   text,
   editable,
   onMarkdown,
+  autoFocus = true,
 }: {
   text: string;
   editable: boolean;
   onMarkdown: (markdown: string) => void;
+  /** Take focus once editable (off where several show at once). */
+  autoFocus?: boolean;
 }) {
   const editor = useCreateBlockNote({ schema: draftSchema, initialContent: [{ type: "paragraph" }] }, []);
 
@@ -57,11 +60,11 @@ function AssistOutput({
 
   // Once it's editable, take focus at the end so the writer can just type.
   useEffect(() => {
-    if (!editable) return;
+    if (!editable || !autoFocus) return;
     const last = editor.document[editor.document.length - 1];
     if (last) editor.setTextCursorPosition(last, "end");
     editor.focus();
-  }, [editor, editable]);
+  }, [editor, editable, autoFocus]);
 
   const handleChange = useCallback(() => {
     if (editable) onMarkdown(editor.blocksToMarkdownLossy(editor.document).trim());

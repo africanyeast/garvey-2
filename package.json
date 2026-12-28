@@ -30,7 +30,8 @@
     "sharp": "^0.35.4",
     "ulid": "^3.0.2",
     "yaml": "^2.9.1",
-    "yet-another-react-lightbox": "^3.32.2"
+    "yet-another-react-lightbox": "^3.32.2",
+    "zod": "4.6.5"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

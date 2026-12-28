@@ -3,7 +3,8 @@
 import { useState, type ReactNode } from "react";
 import type { ManifestEntry } from "@/lib/context/resolve";
 import type { OutcomeStatus, PluginRun } from "@/lib/context/runs";
-import { Value } from "./Value";
+import { Check, Copy } from "lucide-react";
+import { Value, plainText } from "./Value";
 
 /**
  * One recorded call as a profile, top to bottom, the same for every plugin:
@@ -94,6 +95,28 @@ function Group({ def, entries, dropped, total }: { def: (typeof GROUPS)[number];
   );
 }
 
+function CopyButton({ value }: { value: unknown }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        navigator.clipboard
+          .writeText(plainText(value))
+          .then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          })
+          .catch(() => {});
+      }}
+      className="inline-flex items-center gap-[4px] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-transparent border-none p-0 cursor-pointer"
+    >
+      {copied ? <Check size={12} strokeWidth={2} /> : <Copy size={12} strokeWidth={2} />}
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
 export function RunFlow({ run }: { run: PluginRun }) {
   const manifest = run.context;
   const outcome = outcomeLabel(run);
@@ -147,6 +170,7 @@ export function RunFlow({ run }: { run: PluginRun }) {
         <div className="flex items-baseline gap-[8px] mb-[8px]">
           <span className={`${label} flex-1`}>Response</span>
           {run.output !== undefined && <span className="text-xs text-[var(--text-muted)] tabular-nums">{fmtChars(JSON.stringify(run.output).length)} characters</span>}
+          {run.output !== undefined && <CopyButton value={run.output} />}
         </div>
         <div className="bg-[var(--surface-sunken)] rounded-[10px] py-[14px] px-[16px]">
           {run.output !== undefined ? <Value value={run.output} /> : <span className="text-xs text-[var(--text-muted)]">{run.ok ? "No output recorded." : "Failed before returning anything."}</span>}

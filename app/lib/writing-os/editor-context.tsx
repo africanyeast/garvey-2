@@ -43,6 +43,9 @@ interface HostState {
   setSectionTitle: (id: string, title: string) => void;
   /** Focuses the open page's editor. */
   focus: () => void;
+  /** Replaces the whole writing (a restored version): the pages, and the
+   * open page's editor. Saved like any edit. */
+  restore: (blocks: DraftPartialBlock[], savedAt?: string | null) => void;
   /** For `DraftPageProvider`. */
   contentFor: (page: Page) => DraftPartialBlock[];
   capture: (page: Page, blocks: DraftBlock[]) => void;
@@ -188,6 +191,20 @@ export function DraftEditorProvider({
         commit();
       },
       focus: () => live.current?.editor.focus(),
+      restore: (blocks, at) => {
+        if (saveTimer.current) clearTimeout(saveTimer.current);
+        pages.current = splitDocument(normalize(blocks));
+        const l = live.current;
+        if (l) {
+          // A section the version doesn't have leaves its page empty; the
+          // screen moves to the writing's page (`hasSection`).
+          const own = l.page === null ? pages.current.writing : (pages.current.sections[l.page] ?? []);
+          l.editor.replaceBlocks(l.editor.document, own.length ? own : [{ type: "paragraph" }]);
+          if (l.page === null) refreshRows(l.editor);
+        }
+        commit();
+        if (at) setSavedAt(at);
+      },
       contentFor: (page) => {
         const blocks = page === null ? pages.current.writing : (pages.current.sections[page] ?? []);
         return blocks.length ? blocks : [{ type: "paragraph" }];

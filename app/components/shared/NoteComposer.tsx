@@ -42,6 +42,8 @@ export function NoteComposer({
       onSubmit={() => addNote(scope)}
       placeholder={PLACEHOLDER}
       mentionTargets={mentionTargets}
+      expandable
+      expandLabel="Note"
       autoFocus={autoFocus}
       fullScreenDrop={scope.kind === "inbox"}
     />

@@ -19,7 +19,7 @@ function tableCellInline(cell: unknown): unknown {
   return [];
 }
 
-function renderInline(nodes: unknown, keyPrefix: string): ReactNode[] {
+export function renderInline(nodes: unknown, keyPrefix: string): ReactNode[] {
   if (typeof nodes === "string") return [nodes];
   if (!Array.isArray(nodes)) return [];
   return nodes.map((node: InlineTextNode, i) => {

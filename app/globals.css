@@ -637,3 +637,68 @@ body:has(.wos-section-drop) .prosemirror-dropcursor-block {
   opacity: 0.45;
   transition: opacity 150ms ease-out;
 }
+
+/* A search result's block, flashed once it's scrolled to (flashBlock.ts). */
+.search-flash {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  border-radius: 6px;
+  background: var(--fill-highlight);
+  mix-blend-mode: multiply;
+  animation: search-flash 1.8s ease-out forwards;
+}
+@keyframes search-flash {
+  0%, 35% { opacity: 0.9; }
+  100% { opacity: 0; }
+}
+
+/* A research finding's citation (artifacts/RESEARCH_SPEC.md, decision 8):
+   a quiet chip after the claim, naming the source's site. Click opens the
+   source with the passage shown. */
+.wos-source-chip {
+  display: inline-block;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Centred on the line's text. With overflow hidden (for the ellipsis) an
+     inline-block's baseline drops to its bottom edge, so baseline offsets
+     float it high; middle centres it on the lowercase letters instead. */
+  vertical-align: middle;
+  position: relative;
+  top: -0.08em;
+  margin: 0 0.1em 0 0.3em;
+  padding: 0 0.5em;
+  border-radius: 999px;
+  background: var(--surface-chip);
+  color: var(--text-secondary);
+  font-size: 0.7em;
+  font-weight: 600;
+  line-height: 1.6;
+  cursor: pointer;
+  user-select: none;
+}
+/* ProseMirror's own sheet sets `white-space: normal` on every
+   contenteditable=false node (`.ProseMirror [contenteditable="false"]`),
+   which outranks the class alone: a long site then wrapped inside the
+   pill instead of ending in "…". */
+.ProseMirror .wos-source-chip,
+.wos-source-chip {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.wos-source-chip:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.wos-source-chip + .wos-source-chip {
+  margin-left: 0.15em;
+}
+mark.wos-source-passage {
+  background: var(--fill-highlight);
+  color: inherit;
+  border-radius: 2px;
+}

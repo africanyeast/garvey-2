@@ -43,6 +43,7 @@ describe("clip", () => {
   test("cuts long text, shortens long lists, and summarises blobs", () => {
     expect(R.clip("short")).toBe("short");
     expect(R.clip("x ".repeat(3000)) as string).toMatch(/more characters\)$/);
+    expect(R.clip("x ".repeat(3000), 0, R.MAX_OUTPUT_STRING)).toBe("x ".repeat(3000));
     expect(R.clip("A".repeat(9000))).toBe("[9000 characters of data]");
     expect(R.clip("data:image/png;base64,AAAA")).toBe("[26 characters of data]");
     expect((R.clip(Array.from({ length: 80 }, (_, i) => i)) as unknown[]).length).toBe(51);

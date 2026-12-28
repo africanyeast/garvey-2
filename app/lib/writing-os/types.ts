@@ -57,8 +57,117 @@ export interface Note {
   body: DraftPartialBlock[];
   time: string;
   resolved: boolean;
+  /** Pinned notes sit at the top of the Notes panel's lists. */
+  pinned?: boolean;
   attachments?: Attachment[];
   links: Link[];
+  /** It was made by merging notes (MERGE_SPEC.md); Unmerge puts them back. */
+  merged?: boolean;
+}
+
+/** Where a research item's run stands (artifacts/RESEARCH_SPEC.md, decision
+ * 16): `idle` until it is first run. */
+export type ResearchStatus = "idle" | "running" | "done" | "stopped" | "failed";
+
+/** One thing a run found: the claim, the passage that supports it, word
+ * for word, and the source it is in (a `source` thing's id). */
+export interface ResearchFinding {
+  claim: string;
+  quote: string;
+  source: string;
+  /** The follow-up that recorded it (its `ResearchFollowup.id`); unset for
+   * a run of the whole brief. Follow-ups run side by side, so this, not
+   * the order, says which findings are whose. */
+  run?: string;
+}
+
+/** What the last run did and cost, kept on the item. */
+export interface ResearchRunStats {
+  /** Its record in the plugin's history. */
+  runId?: string;
+  turns: number;
+  searches: number;
+  reads: number;
+  /** Every token the run used (in, cached and out), loop and write-up. */
+  tokens: number;
+  usd: number;
+}
+
+/** A run in progress, as the panel polls it. */
+export interface ResearchProgress {
+  status: ResearchStatus;
+  /** What it is doing now: "Searching: …", "Reading: …", "Writing up". */
+  activity: string;
+  findings: number;
+  tokens: number;
+  /** The follow-up this run is for; unset for a run of the whole brief. */
+  followup?: string;
+  /** That follow-up's id (`ResearchFollowup.id`), to tell side-by-side
+   * follow-ups apart and stop one of them. */
+  key?: string;
+}
+
+/** A question asked after a run, to look into on top of the brief
+ * (RESEARCH_SPEC.md, Phase 3). Kept on the item, so Run again covers it too. */
+export interface ResearchFollowup {
+  /** Unset on follow-ups asked before they could run side by side. */
+  id?: string;
+  ask: string;
+  at: string;
+  /** How it ended, when it didn't simply finish: shown on its line. */
+  outcome?: "stopped" | "failed";
+  error?: string;
+}
+
+/** What a follow-up last put into the findings: the blocks it inserted,
+ * highlighted until the writer keeps them or undoes them. */
+export interface ResearchInsertion {
+  /** The follow-up's id; its Keep / Undo settles this one alone. */
+  id: string;
+  ask: string;
+  blocks: string[];
+}
+
+/** A thread a run left underexplored, offered to the writer to explore as
+ * a follow-up or remove (RESEARCH_SPEC.md, decision 23). */
+export interface ResearchSuggestion {
+  id: string;
+  /** The follow-up question it would ask. */
+  ask: string;
+  /** Why it's worth more depth, in a few words. */
+  why?: string;
+}
+
+/** A research item (artifacts/RESEARCH_SPEC.md): its own kind of thing,
+ * tagged and listed exactly like a note. The `brief` is the writer's, one
+ * free text written like a note, whose first line is the item's title; the
+ * `body` is the findings, written by a run (or by hand). */
+export interface Research {
+  id: string;
+  kind: "research";
+  brief: DraftPartialBlock[];
+  body: DraftPartialBlock[];
+  time: string;
+  resolved: boolean;
+  pinned?: boolean;
+  links: Link[];
+  status: ResearchStatus;
+  ranAt?: string;
+  /** How many findings runs have recorded. */
+  findings?: number;
+  /** The last run's numbers. */
+  run?: ResearchRunStats;
+  /** Why the last run failed. */
+  error?: string;
+  /** A later run's write-up, waiting to be accepted or discarded. */
+  proposal?: DraftPartialBlock[];
+  /** Follow-ups asked so far, oldest first. */
+  followups?: ResearchFollowup[];
+  /** The last follow-up's insertions, until kept or undone. */
+  /** One per follow-up whose additions are still marked, oldest first. */
+  inserted?: ResearchInsertion[];
+  /** Threads the runs suggest exploring further. */
+  suggestions?: ResearchSuggestion[];
 }
 
 /** A comment on a block in a project's draft — the only thing that takes
@@ -87,19 +196,30 @@ export function variantBlock(v: BlockVariant): string {
   return v.links.find((l) => l.rel === "alternate-of")?.to.block ?? "";
 }
 
+/** A trashed note, or a trashed research item shown the same way (its
+ * `body` is then its brief, for the preview). */
 export interface TrashedNote extends Note {
   trashedAt: string;
+  kind?: "research";
 }
 
-/** What the expand shell can show: a block with its versions, or a note
- * (a project note or an inbox capture). A section is a page of its own
- * (`sectionPage.tsx`), not an expanded view. */
-export type ExpandedKind = "block" | "note";
+/** What the expand shell can show: a block with its versions, a note (a
+ * project note or an inbox capture), or a research item. A section is a
+ * page of its own (`sectionPage.tsx`), not an expanded view. */
+export type ExpandedKind = "block" | "note" | "research";
 
 export interface ExpandedItem {
   kind: ExpandedKind;
   key: string | number;
   backTo: ExpandedItem | null;
+}
+
+/** A sidebar project: a named, collapsible folder of writings (a
+ * "Videos" holding every video script). Only a grouping: a writing in one
+ * is unchanged. Kept in the vault's folders.yaml, in sidebar order. */
+export interface Folder {
+  id: string;
+  title: string;
 }
 
 export interface Project {
@@ -132,6 +252,9 @@ export interface Project {
    * first. Falls back to `createdAt` when unset, so untouched projects stay
    * ordered newest-first by default. */
   order?: number;
+  /** The sidebar project (a folder of writings) it is filed in, by
+   * `Folder.id`; none when it sits loose in the Writing list. */
+  folder?: string;
   /** Per plugin id: on or off for this project only, whatever the global
    * setting says. A plugin with no entry follows the global setting. */
   pluginOverrides?: Record<string, boolean>;

@@ -3,7 +3,11 @@ import type { CallControl } from "@/lib/ai/client";
 
 export type PluginTrigger = "idle" | "selection" | "command" | "cursor";
 export type PluginKind = "completion" | "agentic";
-export type PluginPermission = "read:notes" | "write:notes" | "read:draft" | "write:draft" | "read:style" | "network";
+export type PluginPermission = "read:notes" | "write:notes" | "read:draft" | "write:draft" | "read:style" | "network" | "use:web";
+
+/** Built-in tools that reach the web: a plugin that declares one needs
+ * `use:web` (artifacts/RESEARCH_SPEC.md, decision 15). */
+export const WEB_TOOLS = ["WebSearch", "WebFetch"];
 
 // Deliberately our own type, not re-exported from @anthropic-ai/claude-agent-sdk's
 // EffortLevel — a plugin's manifest describes an abstract "how much effort
@@ -64,6 +68,11 @@ export interface PluginManifest {
    * Every part needs its permission in `permissions`, or the harness
    * refuses to run it. */
   context?: ContextDeclaration;
+  /** For an agentic plugin: the built-in tools its loop may use. Its own
+   * tools (an in-process server) are its code's business. */
+  tools?: string[];
+  /** For an agentic plugin: the ceilings one run can't pass. */
+  limits?: { turns: number; tokens: number; usd: number };
   /** For a plugin that does more than one job: each task's own context,
    * model and effort, chosen by the caller's `task` (see `runPlugin`). The
    * top-level fields are unused for a task listed here. */

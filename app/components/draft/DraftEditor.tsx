@@ -1,9 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
-import { Check, ChevronRight, Copy, CopyPlus, EllipsisVertical, ExternalLink, Eye, FileText, Keyboard, Pencil, Sparkles, StickyNotes, Can, Wand2 } from "lucide-react";
-import { WritingAssistExtension } from "@/app/lib/writing-os/writingAssist";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Can, Check, ChevronRight, ClipboardCopy, Copy, CopyPlus, Download, EllipsisVertical, ExternalLink, Eye, FileOutput, FileText, History, Keyboard, Pencil, Sparkles, StickyNotes, Wand2 } from "lucide-react";
 import { useWritingOS } from "@/app/lib/writing-os/context";
 import { useDraftEditor } from "@/app/lib/writing-os/editor-context";
 import { useAgent } from "@/app/lib/writing-os/agent";
@@ -12,12 +10,26 @@ import { blockPlainText, documentPlainText } from "@/app/lib/writing-os/blockTex
 import { useSectionPage } from "@/app/lib/writing-os/sectionPage";
 import { DraftDocument } from "@/app/components/draft/DraftDocument";
 import { TitleSuggest } from "@/app/components/draft/TitleSuggest";
-import { MenuRow } from "@/app/components/shared/MenuRow";
-import { DropdownMenu } from "@/app/components/shared/DropdownMenu";
-import { ConfirmDialog } from "@/app/components/shared/ConfirmDialog";
 import { formatRelativeClient } from "@/app/lib/writing-os/time";
 import { Toast } from "@/app/components/shared/Toast";
-import type { Project } from "@/app/lib/writing-os/types";
+import { MenuFlyoutRow, MenuRow } from "@/app/components/shared/MenuRow";
+import { DropdownMenu } from "@/app/components/shared/DropdownMenu";
+import { ConfirmDialog } from "@/app/components/shared/ConfirmDialog";
+import { VersionHistory } from "@/app/components/draft/VersionHistory";
+import { WritingAssistExtension } from "@/app/lib/writing-os/writingAssist";
+import { useDocActions } from "@/app/lib/writing-os/useDocActions";
+
+/** The draft header's icon buttons (Brief, notes & research, ⋮): one size,
+ * one hover, darker while what they open is open. */
+/** The ⋯ menu's width (its `w-[210px]`), to keep it on screen. */
+const MENU_WIDTH = 210;
+
+const headerIconButton = (active: boolean) =>
+  `flex items-center justify-center w-[28px] h-[28px] border-none rounded-[6px] cursor-pointer transition-colors ${
+    active
+      ? "bg-[var(--surface-hover)] text-[var(--text-primary)]"
+      : "bg-transparent text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+  }`;
 
 export function DraftEditor({
   title,
@@ -52,21 +64,28 @@ export function DraftEditor({
   // The writing's agent (artifacts/AGENTS_SPEC.md): its info line and
   // actions while its plugin is on, and "Set as…" to change it.
   const { agent, declaration, setAgent } = useAgent();
-  const {
-    openMenu,
-    toggleMenu,
-    closeMenu,
-    stop,
-    setDocMode,
-    docMode,
-    panelMode,
-    setPanelMode,
-    activeProjectSlug,
-    addProjectToList,
-    removeProjectFromList,
-  } = useWritingOS();
-  const { editor, document: draftDoc } = useDraftEditor();
-  const router = useRouter();
+  const { stop, setDocMode, docMode, panelMode, setPanelMode, openMenu, toggleMenu, closeMenu, activeProjectSlug } = useWritingOS();
+  const { editor, document: draftDoc, draft } = useDraftEditor();
+  const { copyText, duplicate, trash, copyForLLM, downloadForLLM } = useDocActions({ title, subtitle, brief });
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+
+  // The ⋯ menu opens to the right of its button, over the margin (or the
+  // notes panel), not over the text — pinned in place, so it shuts when
+  // the page scrolls rather than drifting off its button.
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const menuOpen = openMenu === "docmenu";
+  const [menuAt, setMenuAt] = useState<{ top: number; left: number } | null>(null);
+  useLayoutEffect(() => {
+    const r = menuOpen ? moreRef.current?.getBoundingClientRect() : undefined;
+    setMenuAt(r ? { top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - MENU_WIDTH - 8)) } : null);
+  }, [menuOpen]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onScroll = () => closeMenu();
+    window.addEventListener("scroll", onScroll, true);
+    return () => window.removeEventListener("scroll", onScroll, true);
+  }, [menuOpen, closeMenu]);
   // On a section's page the header is a breadcrumb back to the writing;
   // the section's title is the page's heading, above its text
   // (`DraftDocument`).
@@ -90,35 +109,6 @@ export function DraftEditor({
     setDocMode(docMode === "edit" ? "preview" : "edit");
   };
 
-  // On a section's page, that section: its title and its text.
-  const copyDoc = () => {
-    const blocks = section ? [section] : draftDoc;
-    navigator.clipboard.writeText(editor.blocksToMarkdownLossy(blocks));
-    showToast("Copied");
-  };
-
-  const duplicateDoc = () => {
-    if (!activeProjectSlug) return;
-    fetch(`/api/projects/${activeProjectSlug}/duplicate`, { method: "POST" })
-      .then((res) => (res.ok ? res.json() : undefined))
-      .then((project: Project | undefined) => {
-        if (!project) return;
-        addProjectToList(project);
-        router.push(`/${project.slug}`);
-      });
-  };
-
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  // The doc menu's "Set as" row: its options show only once it's clicked.
-  const [setAsOpen, setSetAsOpen] = useState(false);
-  const deleteDoc = () => {
-    if (!activeProjectSlug) return;
-    fetch(`/api/projects/${activeProjectSlug}`, { method: "DELETE" }).then((res) => {
-      if (!res.ok) return;
-      removeProjectFromList(activeProjectSlug);
-      router.push("/inbox");
-    });
-  };
 
   // ⌃P preview/edit, ⌃C copy, ⌃D duplicate — matches ShortcutsPanel. Control
   // specifically (not ⌘), so it doesn't collide with browser copy/print on
@@ -132,20 +122,27 @@ export function DraftEditor({
         togglePreview();
       } else if (key === "c") {
         e.preventDefault();
-        copyDoc();
+        copyText();
+        showToast("Copied");
       } else if (key === "d") {
         e.preventDefault();
-        duplicateDoc();
+        duplicate();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [docMode, activeProjectSlug, editor, addProjectToList, router, section, draftDoc]);
+  });
 
-  const draftText = documentPlainText(draftDoc);
-  const info = declaration?.info?.(draftText);
+  const notesShown = panelMode !== "collapsed";
   // "Set as…": none, or each agent.
   const settable: Array<AgentId | undefined> = [undefined, ...AGENT_IDS];
+  /** A menu row's action, then the menu shuts. */
+  const run = (fn: () => void) => () => {
+    fn();
+    closeMenu();
+  };
+  const draftText = documentPlainText(draftDoc);
+  const info = declaration?.info?.(draftText);
 
   return (
     <>
@@ -211,7 +208,6 @@ export function DraftEditor({
                       <button
                         onClick={(e) => {
                           stop(e);
-                          setSetAsOpen(true);
                           toggleMenu("docmenu");
                         }}
                         title={`Set as ${AGENT_PLUGINS[agent].name} · change it in the menu`}
@@ -252,119 +248,94 @@ export function DraftEditor({
           </div>
           )}
         </div>
-        <div className="flex items-center gap-[12px] shrink-0 ml-[auto] relative">
-          <button
-            onClick={onOpenBrief}
-            className={`text-xs font-medium inline-flex items-center gap-[4px] bg-transparent border border-[var(--border-default)] rounded-sm py-[4px] px-[8px] cursor-pointer text-[var(--text-secondary)] whitespace-nowrap`}
-          >
-            <FileText size={12} strokeWidth={1.7} />
-            Brief
+        {/* Brief, the notes & research panel, and the menu: one row of
+         * same-sized icon buttons, the panel's lit while it's open. */}
+        <div className="flex items-center gap-[2px] shrink-0 ml-[auto] relative">
+          <button onClick={onOpenBrief} title="Brief" aria-label="Brief" className={headerIconButton(false)}>
+            <FileText size={16} strokeWidth={1.7} />
           </button>
           <button
             onClick={() => setPanelMode(panelMode === "collapsed" ? "docked" : "collapsed")}
-            className={`text-xs font-medium inline-flex items-center gap-[4px] bg-transparent border rounded-sm py-[4px] px-[8px] cursor-pointer whitespace-nowrap border-[var(--border-default)] text-[var(--text-secondary)]`}
+            title={notesShown ? "Hide notes & research" : "Notes & research"}
+            aria-label="Notes & research"
+            aria-pressed={notesShown}
+            className={headerIconButton(notesShown)}
           >
-            <StickyNotes size={12} strokeWidth={1.7} />
-            Notes
+            <StickyNotes size={16} strokeWidth={1.7} />
           </button>
           <button
             onClick={(e) => {
               stop(e);
-              setSetAsOpen(false);
               toggleMenu("docmenu");
             }}
-            className="bg-transparent border-none text-[var(--text-muted)] cursor-pointer p-[4px] flex"
+            title="More"
+            aria-label="More"
+            ref={moreRef}
+            className={headerIconButton(menuOpen)}
           >
-            <EllipsisVertical size={14} strokeWidth={1.8} />
+            <EllipsisVertical size={16} strokeWidth={1.7} />
           </button>
-          {openMenu === "docmenu" && (
-            <DropdownMenu>
-              <MenuRow
-                icon={docMode === "edit" ? Eye : Pencil}
-                label={docMode === "edit" ? "Preview" : "Edit"}
-                onClick={() => {
-                  togglePreview();
-                  closeMenu();
-                }}
-              />
-              <MenuRow
-                icon={Copy}
-                label={section ? "Copy section" : "Copy"}
-                onClick={() => {
-                  copyDoc();
-                  closeMenu();
-                }}
-              />
-              <MenuRow
-                icon={CopyPlus}
-                label="Duplicate"
-                onClick={() => {
-                  duplicateDoc();
-                  closeMenu();
-                }}
-              />
-              {/* The page being shown: this section, or the whole writing. */}
-              {docMode === "edit" && !typePicker && (
+          {/* One flat list; Export's and Set as's options fly out on hover.
+           * Move to trash comes last. */}
+          {menuOpen && menuAt && (
+            <DropdownMenu at={menuAt} className="w-[210px]">
+              {!typePicker && (
+                <MenuRow
+                  icon={docMode === "edit" ? Eye : Pencil}
+                  label={docMode === "edit" ? "Preview" : "Edit"}
+                  shortcut="Ctrl+P"
+                  onClick={run(togglePreview)}
+                />
+              )}
+              {!typePicker && docMode === "edit" && (
                 <MenuRow
                   icon={Wand2}
                   label={section ? "Compose section" : "Compose"}
-                  onClick={() => {
-                    editor.getExtension(WritingAssistExtension)?.askCompose(sectionId ? { kind: "section", id: sectionId } : { kind: "draft" });
-                    closeMenu();
-                  }}
+                  onClick={run(() => editor.getExtension(WritingAssistExtension)?.askCompose(sectionId ? { kind: "section", id: sectionId } : { kind: "draft" }))}
                 />
+              )}
+              <MenuRow icon={CopyPlus} label="Duplicate" shortcut="Ctrl+D" onClick={run(duplicate)} />
+              {!typePicker && <MenuRow icon={History} label="Version history" onClick={run(() => setHistoryOpen(true))} />}
+              <MenuRow
+                icon={Copy}
+                label={section ? "Copy section" : "Copy"}
+                shortcut="Ctrl+C"
+                onClick={run(() => {
+                  copyText();
+                  showToast("Copied");
+                })}
+              />
+              {!typePicker && (
+                <MenuFlyoutRow icon={FileOutput} label="Export">
+                  {/* The whole writing for an LLM: brief, draft, notes and
+                   * open comments (`exportDocument.ts`). */}
+                  <MenuRow
+                    icon={ClipboardCopy}
+                    label="Copy as markdown"
+                    onClick={run(() => {
+                      if (copyForLLM()) showToast("Copied with brief & notes");
+                    })}
+                  />
+                  <MenuRow icon={Download} label="Download markdown" onClick={run(downloadForLLM)} />
+                </MenuFlyoutRow>
               )}
               {/* What the writing is set as: changing it rewrites nothing. */}
               {!typePicker && (
-                <>
-                  {/* One row; its options open under it on click. */}
-                  <MenuRow
-                    icon={writingIcon(agent)}
-                    label="Set as"
-                    shortcut={agent ? AGENT_PLUGINS[agent].agent.label : "Document"}
-                    trailing={<ChevronRight size={12} strokeWidth={1.8} className={`text-[var(--text-muted)] transition-transform ${setAsOpen ? "rotate-90" : ""}`} />}
-                    onClick={() => setSetAsOpen((o) => !o)}
-                  />
-                  {setAsOpen &&
-                    settable.map((a) => (
-                      <MenuRow
-                        key={a ?? "none"}
-                        indent
-                        icon={a === agent ? Check : writingIcon(a)}
-                        label={a ? AGENT_PLUGINS[a].agent.label : "Document"}
-                        active={a === agent}
-                        onClick={() => {
-                          setAgent(a);
-                          closeMenu();
-                        }}
-                      />
-                    ))}
-                </>
+                <MenuFlyoutRow icon={writingIcon(agent)} label="Set as" value={agent ? AGENT_PLUGINS[agent].agent.label : "Document"}>
+                  {settable.map((a) => (
+                    <MenuRow
+                      key={a ?? "none"}
+                      icon={a === agent ? Check : writingIcon(a)}
+                      label={a ? AGENT_PLUGINS[a].agent.label : "Document"}
+                      active={a === agent}
+                      onClick={run(() => setAgent(a))}
+                    />
+                  ))}
+                </MenuFlyoutRow>
               )}
-              <MenuRow
-                icon={Sparkles}
-                label="Plugins"
-                onClick={() => {
-                  onOpenPlugins();
-                  closeMenu();
-                }}
-              />
-              <MenuRow
-                icon={Keyboard}
-                label="Shortcuts"
-                onClick={() => {
-                  onOpenShortcuts();
-                  closeMenu();
-                }}
-              />
-              <MenuRow
-                icon={Can}
-                label="Delete"
-                onClick={() => {
-                  setDeleteConfirmOpen(true);
-                  closeMenu();
-                }}
-              />
+              <MenuRow icon={Sparkles} label="Plugins" onClick={run(onOpenPlugins)} />
+              <MenuRow icon={Keyboard} label="Shortcuts" onClick={run(onOpenShortcuts)} />
+              <MenuRow icon={Can} label="Move to trash" onClick={run(() => setDeleteConfirmOpen(true))} />
             </DropdownMenu>
           )}
         </div>
@@ -372,13 +343,25 @@ export function DraftEditor({
 
       {typePicker ?? <DraftDocument />}
       <Toast message={toast} />
+      {historyOpen && activeProjectSlug && (
+        <VersionHistory
+          slug={activeProjectSlug}
+          onClose={() => setHistoryOpen(false)}
+          onRestore={(blocks, at) => {
+            draft.restore(blocks, at);
+            if (sectionId && !draft.hasSection(sectionId)) openWriting();
+            setHistoryOpen(false);
+            showToast("Version restored");
+          }}
+        />
+      )}
       {deleteConfirmOpen && (
         <ConfirmDialog
           title="Move to trash?"
           message={`"${title || "Untitled"}" will be moved to trash. You can restore it later.`}
           confirmLabel="Move to trash"
           onConfirm={() => {
-            deleteDoc();
+            trash();
             setDeleteConfirmOpen(false);
           }}
           onCancel={() => setDeleteConfirmOpen(false)}

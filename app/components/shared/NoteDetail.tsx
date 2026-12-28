@@ -1,18 +1,17 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useMemo } from "react";
-import { useCreateBlockNote } from "@blocknote/react";
+import { useCallback } from "react";
 import type { Attachment, AttachmentTranscription } from "@/app/lib/writing-os/types";
 import type { MentionTarget, ResolvedTag } from "@/app/lib/writing-os/mentions";
 import { AttachmentList } from "@/app/components/shared/AttachmentPreview";
 import { NoteTag } from "@/app/components/shared/NoteTag";
 import { NoteMoreMenu } from "@/app/components/shared/NoteMoreMenu";
+import { NoteTime } from "@/app/components/shared/NoteRow";
 import { TagPicker } from "@/app/components/shared/TagPicker";
 import { BlockNoteDocument } from "@/app/components/draft/BlockNoteDocument";
-import { draftSchema, type DraftPartialBlock } from "@/app/lib/writing-os/schema";
+import type { DraftPartialBlock } from "@/app/lib/writing-os/schema";
 import { parseMarkdownToBlocks } from "@/app/lib/writing-os/parseMarkdown";
-
-const EMPTY_BLOCKS: DraftPartialBlock[] = [{ type: "paragraph" }];
+import { useNoteEditor } from "@/app/lib/writing-os/useNoteEditor";
 
 interface NoteDetailProps {
   /** Identifies which note this is — the DOM is only ever (re)initialized
@@ -24,6 +23,13 @@ interface NoteDetailProps {
   resolved: boolean;
   attachments?: Attachment[];
   onToggleResolved: () => void;
+  pinned?: boolean;
+  /** When present, the ⋮ menu offers Pin / Unpin. */
+  onTogglePinned?: () => void;
+  /** When present, the ⋮ menu offers "Merge with…" / "Unmerge"
+   * (MERGE_SPEC.md). */
+  onMerge?: () => void;
+  onUnmerge?: () => void;
   onBlocksChange: (blocks: DraftPartialBlock[]) => void;
   onRemoveTag: (tag: ResolvedTag) => void;
   onDelete: () => void;
@@ -40,7 +46,7 @@ interface NoteDetailProps {
 
 /**
  * The full, editable counterpart to NoteRow — same idea, same layout order
- * (text, attachments, then tags and time together at the bottom). Closing
+ * (time top right, then text, attachments, and tags). Closing
  * it is in its ⋮ menu rather than a check box., so the two read as the same design rather than two different
  * ones. Just roomier: the text is edited in place and grows with its
  * content — no fixed height or internal scrollbar — same as a block in the
@@ -54,6 +60,10 @@ export function NoteDetail({
   resolved,
   attachments,
   onToggleResolved,
+  pinned = false,
+  onTogglePinned,
+  onMerge,
+  onUnmerge,
   onBlocksChange,
   onRemoveTag,
   onDelete,
@@ -61,24 +71,8 @@ export function NoteDetail({
   onAddTag,
   onSetAttachmentTranscription,
 }: NoteDetailProps) {
-  // Same schema/pattern as `BlockVersionEditor`'s mini-editors: keyed on
-  // `id` so switching notes fully re-creates the editor (rather than trying
-  // to diff blocks across two unrelated notes), seeded directly from this
-  // note's own stored blocks.
-  const initialContent = useMemo(() => (blocks.length > 0 ? blocks : EMPTY_BLOCKS), [id]); // eslint-disable-line react-hooks/exhaustive-deps -- deliberately keyed on `id` only, see below
-  const editor = useCreateBlockNote({ schema: draftSchema, initialContent }, [id]);
-
-  // Mirrors `BlockVersionEditor`'s own sync effect: only overwrite the
-  // editor's content from `blocks` when it's not the thing currently being
-  // typed into (`isFocused()` false) — otherwise an external update (e.g.
-  // an attachment's OCR text getting inserted via `onInsertText` below)
-  // would never reach the editor after its first mount.
-  useLayoutEffect(() => {
-    if (editor.isFocused()) return;
-    const next = blocks.length > 0 ? blocks : EMPTY_BLOCKS;
-    if (JSON.stringify(editor.document) === JSON.stringify(next)) return;
-    editor.replaceBlocks(editor.document, next);
-  }, [editor, blocks]);
+  // Re-created per note, seeded from its blocks (see `useNoteEditor`).
+  const editor = useNoteEditor(id, blocks);
 
   const handleBlocksChange = useCallback(() => {
     onBlocksChange(editor.document);
@@ -88,8 +82,20 @@ export function NoteDetail({
     <div
       className="wos-row relative w-full"
     >
-      <NoteMoreMenu onDelete={onDelete} resolved={resolved} onToggleResolved={onToggleResolved} reveal={false} className="absolute top-[12px] right-[0]" />
-      <div className="pr-[24px]">
+      <NoteMoreMenu
+        onDelete={onDelete}
+        resolved={resolved}
+        onToggleResolved={onToggleResolved}
+        pinned={pinned}
+        onTogglePinned={onTogglePinned}
+        onMerge={onMerge}
+        onUnmerge={onUnmerge}
+        reveal={false}
+        className="absolute top-[-2px] right-[0]"
+      />
+      <div className="pr-[28px]">
+        {/* Time top right, as on the row. */}
+        <NoteTime time={time} pinned={pinned} />
         <div className="min-w-0">
           {/* No `wos-version-editor` here — that class zeroes block-padding
            * for `BlockVersionEditor`'s single-block mini-editors (so their
@@ -124,8 +130,6 @@ export function NoteDetail({
               />
             ))}
             {onAddTag && mentionTargets && !resolved && <TagPicker mentionTargets={mentionTargets} onAdd={onAddTag} />}
-            <span className="flex-1" />
-            <span className="text-xs text-[var(--text-muted)]">{time}</span>
           </div>
         </div>
       </div>

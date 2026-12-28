@@ -14,7 +14,7 @@ function sectionAt(event: DragEvent): string | null {
 
 /**
  * On the writing's page: drag a block onto a section's row to move it into
- * that section, at the top. The row highlights while a block is held over
+ * that section, at the bottom. The row highlights while a block is held over
  * it. Dropping anywhere else is BlockNote's normal drop (between blocks).
  * The block leaves this editor and joins the section's blocks, ids kept.
  */
@@ -64,7 +64,7 @@ export const SectionDropExtension = createExtension(({ editor }) => ({
           const host = draftPageOf(draft)?.host;
           if (sectionId && moved && host && ids.length && ids.every((id) => draft.getBlock(id) && draft.getBlock(id)?.type !== "sectionLink")) {
             event.preventDefault();
-            host.addToSection(sectionId, takeBlocks(draft, ids), "start");
+            host.addToSection(sectionId, takeBlocks(draft, ids), "end");
             return true;
           }
           // Any other block drop leaves the selection in the gap the block

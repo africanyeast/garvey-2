@@ -98,7 +98,7 @@ export async function getProject(slug: string): Promise<Project | null> {
 
 /** A new writing starts as a plain document; the writer may set it as an
  * agent. */
-export async function createProject(input: { title?: string; brief?: string }): Promise<Project> {
+export async function createProject(input: { title?: string; brief?: string; folder?: string }): Promise<Project> {
   const store = await vault();
   // A brand-new project stays untitled (no fake "Untitled" title stored)
   // until the user actually sets one, or closes the brief without doing so
@@ -108,7 +108,11 @@ export async function createProject(input: { title?: string; brief?: string }): 
   const slug = uniqueSlug(slugify(title), await liveSlugs());
   const brief = { title, subtitle: "", brief: input.brief ?? "", attachments: [], status: "active" };
   // An empty body reads as today's empty draft (one paragraph).
-  const t = await store.create({ kind: "project", body: "", fields: { slug, ...briefFields(brief) } });
+  const t = await store.create({
+    kind: "project",
+    body: "",
+    fields: { slug, ...briefFields(brief), ...(input.folder ? { folder: input.folder } : {}) },
+  });
   return toProject(t);
 }
 
@@ -184,8 +188,10 @@ export async function listTrashedProjects(): Promise<TrashedProject[]> {
 /** Persists a drag-and-drop reorder of the sidebar's Writing list. `slugs` is
  * the full list in its new top-to-bottom order; each gets a descending
  * `order` value so newest drag-drop position sorts first, without touching
- * `updatedAt` (reordering isn't an edit). */
-export async function reorderProjects(slugs: string[]): Promise<void> {
+ * `updatedAt` (reordering isn't an edit). `folder`, when given, files each
+ * of them in that sidebar project (null: loose in the Writing list), so a
+ * drag into or out of a project is one call: the list it lands in. */
+export async function reorderProjects(slugs: string[], folder?: string | null): Promise<void> {
   const store = await vault();
   const base = Date.now();
   const projects = await store.list({ kind: "project" });
@@ -197,6 +203,8 @@ export async function reorderProjects(slugs: string[]): Promise<void> {
         p.header.id,
         (x) => {
           x.header.order = base - i;
+          if (folder) x.header.folder = folder;
+          else if (folder === null) delete x.header.folder;
           return x;
         },
         { touch: false }
@@ -281,13 +289,14 @@ export async function finalizeUntitledProject(slug: string): Promise<Project | n
   return next;
 }
 
-/** Copies a project with everything that lived in its folder — notes,
- * comments, alt versions, threads — to a new "<title> Copy" project. Every
- * copy gets a fresh id (the old folder copy kept the ids, which is how
- * duplicate ids got into the v1 vault), and every reference to an old id —
- * links, and ids mentioned in the draft and in bodies — is rewritten to its
- * copy, so the duplicate points only at itself. Copied things keep their
- * own timestamps. */
+/** Copies a project's text — its draft and its alt (one-block) versions —
+ * to a new "<title> Copy" project. Notes, research, threads and comments
+ * stay with the original: a duplicate is a fresh start on the same words.
+ * Every copy gets a fresh id (the old folder copy kept the ids, which is
+ * how duplicate ids got into the v1 vault), and every reference to a copied
+ * id — links, and ids mentioned in the draft and in bodies — is rewritten
+ * to its copy, so the duplicate points only at itself. Copied things keep
+ * their own timestamps. */
 export async function duplicateProject(slug: string): Promise<Project | null> {
   const store = await vault();
   const src = await liveProjectBySlug(store, slug);
@@ -296,7 +305,7 @@ export async function duplicateProject(slug: string): Promise<Project | null> {
 
   const newTitle = source.title.trim() ? `${source.title.trim()} Copy` : "";
   const newSlug = uniqueSlug(slugify(newTitle), await liveSlugs());
-  const contents = await projectContents(store, src.header.id);
+  const contents = (await projectContents(store, src.header.id)).filter((t) => t.header.kind === "variant");
 
   const remap = new Map<string, string>([[src.header.id, newId()]]);
   for (const t of contents) remap.set(t.header.id, newId());
@@ -362,4 +371,21 @@ export async function touchProject(slug: string): Promise<string | null> {
   if (!p) return null;
   const t = await store.update(p.header.id, (x) => x);
   return t?.header.updated_at ?? null;
+}
+
+/** Takes every writing out of a sidebar project (it is being deleted):
+ * they go back to the Writing list, otherwise unchanged. */
+export async function unfileProjects(folder: string): Promise<void> {
+  const store = await vault();
+  for (const p of await store.list({ kind: "project", trashed: "any" })) {
+    if (p.header.folder !== folder) continue;
+    await store.update(
+      p.header.id,
+      (x) => {
+        delete x.header.folder;
+        return x;
+      },
+      { touch: false }
+    );
+  }
 }

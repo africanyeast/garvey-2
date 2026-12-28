@@ -49,6 +49,23 @@ export function headline(value: unknown): string {
   return "";
 }
 
+/** A value as plain text for the clipboard: text as is, a list as
+ * paragraphs, a record as labelled paragraphs. */
+export function plainText(value: unknown): string {
+  const v = unwrap(value);
+  if (typeof v === "string") return v;
+  if (v === null || v === undefined) return "";
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v)) return v.map(plainText).filter(Boolean).join("\n\n");
+  return Object.entries(v as Record<string, unknown>)
+    .map(([k, x]) => {
+      const t = plainText(x);
+      return t ? `${humanize(k)}:\n${t}` : "";
+    })
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 function Prose({ text }: { text: string }) {
   if (!text) return <span className="text-[var(--text-muted)]">(nothing)</span>;
   const long = text.length > 80 || text.includes("\n");

@@ -13,8 +13,8 @@ import {
 } from "@/lib/store";
 import { vault } from "./store";
 import { serializeBody } from "./blocks";
-import { byId, toNote } from "./shapes";
-import type { Attachment, Note, TrashedNote } from "@/app/lib/writing-os/types";
+import { byId, toNote, toResearch } from "./shapes";
+import type { Attachment, Note, Research, TrashedNote } from "@/app/lib/writing-os/types";
 import { projectDisplayTitle } from "@/app/lib/writing-os/types";
 import type { DraftPartialBlock } from "@/app/lib/writing-os/schema";
 
@@ -24,7 +24,7 @@ import type { DraftPartialBlock } from "@/app/lib/writing-os/schema";
 // `filed-under`. The client decides the links (lib/store/links.ts); this
 // module checks them and refreshes their text snapshots.
 
-const NOTE_RELS = new Set(["filed-under", "about"]);
+export const NOTE_RELS = new Set(["filed-under", "about"]);
 
 function readLink(raw: unknown): Link {
   const l = raw as { rel?: unknown; to?: { id?: unknown; block?: unknown }; label?: unknown; place?: unknown } | null;
@@ -44,11 +44,16 @@ function readLink(raw: unknown): Link {
  * project's is its current title, a block's is what the tag picker showed
  * (or, failing that, the block's own text). At most one `filed-under`, to
  * a live project; duplicates are dropped. */
-async function checkNoteLinks(store: Store, raw: unknown): Promise<Link[]> {
+export async function checkNoteLinks(store: Store, raw: unknown): Promise<Link[]> {
   if (!Array.isArray(raw)) throw new StoreError("links must be an array");
+  // A client sends a note's links as it has them, which can include ones
+  // that aren't tags (a merged-away note's `merged-into`, a research
+  // item's `cites`); those are kept from the stored note by `setNoteLinks`,
+  // never taken from the client.
+  const sent = (raw as Array<{ rel?: string } | null>).filter((l) => l?.rel !== "derived-from" && l?.rel !== "merged-into" && l?.rel !== "cites");
   const projects = new Map((await store.list({ kind: "project", trashed: "any" })).map((p) => [p.header.id, p]));
   const title = (p: Thing) => projectDisplayTitle({ title: (p.header.title as string) ?? "", slug: p.header.slug as string });
-  const links = raw.map(readLink);
+  const links = sent.map(readLink);
   const filed = links.filter((l) => l.rel === "filed-under");
   if (filed.length > 1) throw new StoreError("a note can be filed under one project only");
   const fu = filed[0];
@@ -79,7 +84,7 @@ async function checkNoteLinks(store: Store, raw: unknown): Promise<Link[]> {
   return out;
 }
 
-function setNoteLinks(t: Thing, links: Link[]): Thing {
+export function setNoteLinks(t: Thing, links: Link[]): Thing {
   t.header.links = [...links, ...t.header.links.filter((l) => !NOTE_RELS.has(l.rel))];
   return t;
 }
@@ -95,9 +100,23 @@ export async function listNotes(): Promise<Note[]> {
   return (await store.list({ kind: "note" })).map(toNote).sort(byId);
 }
 
-export async function createNote(input: { body: DraftPartialBlock[]; links?: unknown; attachments?: Attachment[] }): Promise<Note> {
+export async function createNote(input: {
+  body: DraftPartialBlock[];
+  links?: unknown;
+  attachments?: Attachment[];
+  /** A research item the note was made from (a passage of its findings):
+   * linked `derived-from` it, which no client can set or remove. */
+  from?: string;
+}): Promise<Note> {
   const store = await vault();
   const links = await checkNoteLinks(store, input.links ?? []);
+  if (input.from !== undefined) {
+    const source = isValidId(input.from) ? await store.get(input.from) : null;
+    if (!source || source.header.kind !== "research" || source.header.trashed_at !== null) {
+      throw new StoreError(`no live research ${input.from}`);
+    }
+    links.push({ rel: "derived-from", to: { id: input.from } });
+  }
   const t = await store.create({
     kind: "note",
     body: serializeBody(input.body),
@@ -109,19 +128,25 @@ export async function createNote(input: { body: DraftPartialBlock[]; links?: unk
 
 export async function updateNote(
   id: string,
-  patch: { body?: DraftPartialBlock[]; resolved?: boolean; links?: unknown; attachments?: Attachment[] }
+  patch: { body?: DraftPartialBlock[]; resolved?: boolean; pinned?: boolean; links?: unknown; attachments?: Attachment[] }
 ): Promise<Note | null> {
   const store = await vault();
-  if (!(await liveNote(store, id))) return null;
+  const current = await liveNote(store, id);
+  if (!current) return null;
   // Links are only rewritten when the client sends them, so a body save
   // racing a tag edit can't write back stale tags.
   const links = patch.links !== undefined ? await checkNoteLinks(store, patch.links) : null;
+  // Pinning isn't an edit: a pin-only change leaves the note's time alone.
+  const pinOnly = Object.entries(patch).every(([k, v]) => k === "pinned" || v === undefined);
   const t = await store.update(id, (t) => {
     if (patch.resolved !== undefined) t.header.resolved = patch.resolved;
+    // Only pinned notes carry the field, so unpinned files stay as they were.
+    if (patch.pinned === true) t.header.pinned = true;
+    else if (patch.pinned === false) delete t.header.pinned;
     if (patch.attachments !== undefined) t.header.attachments = patch.attachments;
     if (patch.body) t.body = serializeBody(patch.body);
     return links ? setNoteLinks(t, links) : t;
-  });
+  }, { touch: !pinOnly });
   return t ? toNote(t) : null;
 }
 
@@ -134,23 +159,29 @@ export async function trashNote(id: string): Promise<boolean> {
   return true;
 }
 
-/** Notes trashed on their own (not along with their project), most
- * recently trashed first. */
+/** Notes and research items trashed on their own (not along with their
+ * project), most recently trashed first. A research item is shown by its
+ * brief. */
 export async function listTrashedNotes(): Promise<TrashedNote[]> {
   const store = await vault();
-  return (await store.list({ kind: "note", trashed: true }))
+  return (await store.list({ kind: ["note", "research"], trashed: true }))
     .filter((n) => n.header.trashed_with === null)
-    .map((n) => ({ ...toNote(n), trashedAt: n.header.trashed_at as string }))
+    .map((n): TrashedNote => {
+      const trashedAt = n.header.trashed_at as string;
+      if (n.header.kind === "note") return { ...toNote(n), trashedAt };
+      const r = toResearch(n);
+      return { id: r.id, body: r.brief, time: r.time, resolved: r.resolved, links: r.links, trashedAt, kind: "research" };
+    })
     .sort((a, b) => b.trashedAt.localeCompare(a.trashedAt));
 }
 
-/** Brings a trashed note back where its links say. If the project it was
- * filed under is no longer live, it comes back as an inbox capture, with
- * that project (and section) kept as tags. */
-export async function restoreNote(id: string): Promise<Note | null> {
+/** Brings a trashed note (or research item) back where its links say. If
+ * the project it was filed under is no longer live, it comes back as an
+ * inbox capture, with that project (and section) kept as tags. */
+export async function restoreNote(id: string): Promise<Note | Research | null> {
   const store = await vault();
   const t = await store.get(id);
-  if (!t || t.header.kind !== "note" || t.header.trashed_at === null || t.header.trashed_with !== null) return null;
+  if (!t || (t.header.kind !== "note" && t.header.kind !== "research") || t.header.trashed_at === null || t.header.trashed_with !== null) return null;
   const fu = filedUnder(t.header.links);
   const home = fu ? await store.get(fu.to.id) : null;
   const homeIsLive = !!home && home.header.kind === "project" && home.header.trashed_at === null;
@@ -169,5 +200,6 @@ export async function restoreNote(id: string): Promise<Note | null> {
     },
     { touch: false }
   );
-  return restored ? toNote(restored) : null;
+  if (!restored) return null;
+  return restored.header.kind === "research" ? toResearch(restored) : toNote(restored);
 }

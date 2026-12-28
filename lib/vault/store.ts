@@ -23,7 +23,7 @@ export async function liveProjectBySlug(store: Store, slug: string): Promise<Thi
 }
 
 /** The project a thing belongs to, following its links: a note's
- * filed-under project, an alt version's or thread's project, and for a
+ * (or research item's) filed-under project, an alt version's or thread's project, and for a
  * comment, the project of whatever it's on. Null for an inbox capture and
  * anything on one. */
 export function owningProject(t: Thing, lookup: (id: string) => Thing | undefined): string | null {
@@ -31,11 +31,15 @@ export function owningProject(t: Thing, lookup: (id: string) => Thing | undefine
     case "project":
       return t.header.id;
     case "note":
+    case "research":
       return filedUnder(t.header.links)?.to.id ?? null;
     case "variant":
       return linkOf(t.header.links, "alternate-of")?.to.id ?? null;
     case "thread":
       return commentOn(t.header.links)?.id ?? null;
+    case "source":
+      // A page an agent read: shared by every research item that cites it.
+      return null;
     case "comment": {
       const on = commentOn(t.header.links);
       if (!on) return null;

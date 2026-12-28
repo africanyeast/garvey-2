@@ -10,7 +10,7 @@ import { TAG_KIND_LABEL } from "@/app/components/shared/TagKindIcon";
  * truncates; the full text and its kind (project, section, block) are in the
  * tooltip. `href`, when present, makes the chip a link
  * to the project/section/block; `onSelect` takes its place (e.g. filtering
- * a list by this tag), and `selected` marks the tag currently filtered by.
+ * a list by this tag), and `selected` marks the tag currently filtered by — same muted chip, stronger text.
  * `onRemove` adds a "×": shown on hover, or
  * always with `alwaysRemovable` (the composer). Omit it (e.g. once a note
  * is resolved) for a plain, non-removable chip.
@@ -36,12 +36,12 @@ export function NoteTag({
 }) {
   const text = size === "md" ? "text-[13px]" : "text-[12px]";
   const body = <span className="truncate">{tag}</span>;
-  const chip = `inline-flex items-center min-w-0 ${text} font-bold no-underline ${selected ? "text-[var(--text-inverse)]" : "text-[var(--text-secondary)]"}`;
+  const chip = `inline-flex items-center min-w-0 ${text} font-bold no-underline ${selected ? "text-[var(--text-primary)]" : "text-[var(--text-secondary)]"}`;
 
   return (
     <span
       title={onSelect ? `Show only notes tagged ${tag}` : `${TAG_KIND_LABEL[kind]}: ${tag}`}
-      className={`group relative inline-flex items-center max-w-full rounded-full px-[10px] py-[2px] ${selected ? "bg-neutral-900" : "bg-[var(--surface-chip)]"}`}
+      className={`group relative inline-flex items-center max-w-full rounded-full px-[10px] py-[2px] bg-[var(--surface-chip)]`}
     >
       {onSelect ? (
         <button

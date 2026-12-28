@@ -54,6 +54,7 @@ next-env.d.ts
 # ...but prompts are app code: the assist's skills and the agents' rules
 !lib/plugins/writing-assist/skills/*.md
 !lib/plugins/writing-assist/agents/*/rules.md
+!lib/plugins/research/*.md
 
 # v2 migration backups and staging (artifacts/V2_SPEC.md)
 /vault.bak-*

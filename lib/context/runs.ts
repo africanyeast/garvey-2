@@ -14,7 +14,8 @@ import { currentRunId } from "@/lib/plugins/writing-assist/switches";
 // writer accepts or dismisses the suggestion. The day is in the run's ULID,
 // so a run is found without scanning. The context is kept as a manifest (titles
 // and sizes), never the text that was sent; the plugin's own input and output
-// are kept as plain JSON, clipped (see `clip`). Nothing here is written to
+// are kept as plain JSON, clipped (see `clip`; a response's text is kept whole
+// with no limit). Nothing here is written to
 // the vault.
 
 export type OutcomeStatus = "accepted" | "edited" | "dismissed" | "stale" | "empty" | "cancelled";
@@ -64,6 +65,9 @@ export interface PluginRun {
 }
 
 const MAX_STRING = 4000;
+/** A response's text is kept whole, so it can be read and copied in full
+ * from the history. */
+export const MAX_OUTPUT_STRING = Infinity;
 const MAX_ITEMS = 50;
 const MAX_DEPTH = 6;
 
@@ -71,21 +75,21 @@ const MAX_DEPTH = 6;
  * shortened, and binary-looking blobs (an image's base64) replaced by their
  * size, so the history stays small whatever a plugin takes or returns.
  * Undefined if nothing is left to keep. */
-export function clip(value: unknown, depth = 0): unknown {
+export function clip(value: unknown, depth = 0, maxString = MAX_STRING): unknown {
   if (value === undefined || value === null || typeof value === "function") return undefined;
   if (typeof value === "string") {
     if (value.startsWith("data:") || (value.length > 500 && !/\s/.test(value.slice(0, 500)))) return `[${value.length} characters of data]`;
-    return value.length > MAX_STRING ? `${value.slice(0, MAX_STRING)}… (${value.length - MAX_STRING} more characters)` : value;
+    return value.length > maxString ? `${value.slice(0, maxString)}… (${value.length - maxString} more characters)` : value;
   }
   if (typeof value !== "object") return value;
   if (depth >= MAX_DEPTH) return "[…]";
   if (Array.isArray(value)) {
-    const items = value.slice(0, MAX_ITEMS).map((v) => clip(v, depth + 1) ?? null);
+    const items = value.slice(0, MAX_ITEMS).map((v) => clip(v, depth + 1, maxString) ?? null);
     return value.length > MAX_ITEMS ? [...items, `… ${value.length - MAX_ITEMS} more`] : items;
   }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
-    const kept = clip(v, depth + 1);
+    const kept = clip(v, depth + 1, maxString);
     if (kept !== undefined) out[k] = kept;
   }
   return Object.keys(out).length ? out : undefined;
@@ -236,7 +240,7 @@ const dayOf = (iso: string) => iso.slice(0, 10);
 
 export async function recordRun(run: Omit<PluginRun, "id" | "at">): Promise<PluginRun> {
   const input = clip(run.input);
-  const output = clip(run.output);
+  const output = clip(run.output, 0, MAX_OUTPUT_STRING);
   const full: PluginRun = {
     id: newId(),
     at: new Date().toISOString(),

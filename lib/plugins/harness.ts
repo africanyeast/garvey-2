@@ -1,12 +1,10 @@
 import { CallCancelled, type CallControl, type CallUsage } from "@/lib/ai/client";
-import { vault } from "@/lib/vault/store";
 import { getOSConfig } from "@/lib/vault/config";
 import { effectiveSettings } from "./settings";
 import { ContextError, CURSOR_MARK, resolveContext, type Cursor } from "@/lib/context";
 import { recordRun } from "@/lib/context/runs";
 import { getPlugin } from "./registry";
-import { readOverrides } from "./writing-assist/switches";
-import { missingPermissions } from "./prompt";
+import { gatePlugin } from "./gate";
 import type { Plugin, PluginContext, PluginResult } from "./types";
 import type { DraftPartialBlock } from "@/app/lib/writing-os/schema";
 
@@ -69,31 +67,8 @@ export async function runPlugin<TInput, TData>(pluginId: string, input: TInput, 
   }
 
   const config = await getOSConfig();
-  // A project's own switches, if it has them, beat the global ones: the
-  // task's (a skill's) first, then the plugin's.
-  let overrides: Record<string, boolean> = {};
-  const projectId = place.project ?? place.cursor?.thing;
-  if (projectId) {
-    const thing = await (await vault()).get(projectId);
-    if (thing?.header.kind === "project") {
-      overrides = readOverrides(thing.header.plugin_overrides);
-    }
-  }
-  const taskKey = place.task ? `${pluginId}/${place.task}` : undefined;
-  const own = taskKey !== undefined ? overrides[taskKey] : undefined;
-  if (own === false) return { ok: false, error: `"${place.task}" is switched off for this project` };
-  if (own === undefined) {
-    if (overrides[pluginId] === false) return { ok: false, error: `Plugin "${pluginId}" is switched off for this project` };
-    if (overrides[pluginId] === undefined && !config.plugins.includes(pluginId)) {
-      return { ok: false, error: `Plugin "${pluginId}" is not enabled in .os/config.yaml` };
-    }
-    if (taskKey && config.skills_off?.includes(taskKey)) return { ok: false, error: `"${place.task}" is switched off` };
-  }
-
-  const missing = missingPermissions(plugin.manifest);
-  if (missing.length) {
-    return { ok: false, error: `Plugin "${pluginId}" declares context it has no permission for: ${missing.join(", ")}` };
-  }
+  const refused = await gatePlugin(plugin, config, place.project ?? place.cursor?.thing, place.task);
+  if (refused) return { ok: false, error: refused };
   const declaration = tasks ? tasks[place.task as string].context : plugin.manifest.context;
 
   const settings = effectiveSettings(plugin.manifest, config, place.task);

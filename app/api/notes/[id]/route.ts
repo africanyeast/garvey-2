@@ -8,10 +8,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (patch.body !== undefined && !Array.isArray(patch.body)) {
     return NextResponse.json({ error: "body must be a block array" }, { status: 400 });
   }
+  if (patch.pinned !== undefined && typeof patch.pinned !== "boolean") {
+    return NextResponse.json({ error: "pinned must be a boolean" }, { status: 400 });
+  }
   try {
     const note = await updateNote(id, {
       body: patch.body,
       resolved: patch.resolved,
+      pinned: patch.pinned,
       links: patch.links,
       attachments: patch.attachments,
     });

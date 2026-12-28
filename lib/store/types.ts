@@ -3,10 +3,10 @@
 // its kind; kind-specific fields follow the shared ones, and anything with
 // no home in the new shape sits under `legacy`.
 
-export const KINDS = ["project", "note", "comment", "thread", "variant"] as const;
+export const KINDS = ["project", "note", "research", "source", "comment", "thread", "variant"] as const;
 export type Kind = (typeof KINDS)[number];
 
-export const RELATIONS = ["filed-under", "about", "comment-on", "alternate-of"] as const;
+export const RELATIONS = ["filed-under", "about", "comment-on", "alternate-of", "derived-from", "merged-into", "cites"] as const;
 export type Relation = (typeof RELATIONS)[number];
 
 /** A place: a thing, optionally a block inside it. A section is the block
@@ -43,7 +43,8 @@ export interface ThingHeader {
 export interface Thing {
   header: ThingHeader;
   /** Raw body text: block JSON for projects/notes/variants, the comments
-   * JSON for a thread, plain text for a comment. */
+   * JSON for a thread, plain text for a comment or a source (a page's
+   * text). */
   body: string;
 }
 

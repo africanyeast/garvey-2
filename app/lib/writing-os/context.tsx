@@ -18,13 +18,18 @@ import {
   type Comment,
   type DocMode,
   type ExpandedItem,
+  type Folder,
   type Note,
   type Project,
   type Ref,
+  type Research,
+  type ResearchFollowup,
+  type ResearchProgress,
 } from "./types";
 import type { DraftPartialBlock } from "./schema";
 import { type MentionTarget, type ProjectLookup, type ResolvedTag, resolveTags } from "./mentions";
 import { parseMarkdownToBlocks } from "./parseMarkdown";
+import { EMPTY_DRAFTS, loadComposerDrafts, saveComposerDrafts, type ComposerDraft, type ComposerDrafts } from "./composerDrafts";
 import { commentOn, isListedIn, linksForNewNote, withTag, withoutTag } from "@/lib/store/links";
 
 export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -41,11 +46,7 @@ export type PanelPresentation = "collapsed" | "docked" | "fullscreen";
  * block, and carries its own tag. */
 export type NoteScope = { kind: "inbox" } | { kind: "project" } | { kind: "place"; place: MentionTarget };
 
-export interface NoteDraft {
-  text: string;
-  links: MentionTarget[];
-  attachments: Attachment[];
-}
+export type NoteDraft = ComposerDraft;
 
 const EMPTY_NOTE_DRAFT: NoteDraft = { text: "", links: [], attachments: [] };
 
@@ -65,11 +66,25 @@ export type EnrichedNote = Note & {
   tags: ResolvedTag[];
 };
 
+export type EnrichedResearch = Research & {
+  tags: ResolvedTag[];
+};
+
+/** What a research item's PATCH can change. */
+export type ResearchPatch = Partial<Pick<Research, "brief" | "body" | "resolved" | "pinned" | "links">> & {
+  /** Clears one follow-up's insertion marks, by its id (Keep, or after
+   * Undo). */
+  settle?: string;
+};
+
 interface WritingOSState {
   // data
   /** Every live note — in a project or in the Inbox. Which screens show a
    * note is read from its links (`isListedIn`). */
   notes: Note[];
+  /** Every live research item (artifacts/RESEARCH_SPEC.md), listed beside
+   * notes and read the same way (`isListedIn`). */
+  research: Research[];
   /** Comments on the active project's draft blocks, by block id. Comments
    * exist on blocks only. */
   commentsData: Record<string, Comment[]>;
@@ -102,7 +117,16 @@ interface WritingOSState {
   addProjectToList: (p: Project) => void;
   removeProjectFromList: (slug: string) => void;
   patchProjectInList: (slug: string, patch: Partial<Project>) => void;
-  reorderProjectsInList: (slugs: string[]) => void;
+  /** `slugs`: a whole sidebar list, top to bottom. `folder`, when given,
+   * files them all in that project (null: loose), for a drag between lists. */
+  reorderProjectsInList: (slugs: string[], folder?: string | null) => void;
+  /** The sidebar's projects (folders of writings), in sidebar order. */
+  folders: Folder[];
+  createFolder: (title?: string) => Promise<Folder | null>;
+  renameFolder: (id: string, title: string) => void;
+  /** Its writings go back to the Writing list. */
+  deleteFolder: (id: string) => void;
+  reorderFolders: (ids: string[]) => void;
 
   // ui
   panelMode: PanelPresentation;
@@ -113,6 +137,12 @@ interface WritingOSState {
    * draft yet starts auto-tagged with where it sits. */
   noteDraft: (scope: NoteScope) => NoteDraft;
   setNoteDraft: (scope: NoteScope, patch: Partial<NoteDraft>) => void;
+  /** The research composer's unsent brief, kept the same way. Both kinds
+   * are saved in the browser, so they also survive a reload; only sending
+   * or the writer clearing them removes them. */
+  researchDraft: (scope: NoteScope) => NoteDraft;
+  setResearchDraft: (scope: NoteScope, patch: Partial<NoteDraft>) => void;
+  clearResearchDraft: (scope: NoteScope) => void;
   docMode: DocMode;
   /** Keyed by block id — several comment boxes (a commented block's box is
    * always shown; see `resolveComment`'s doc comment) can be on screen at
@@ -130,6 +160,7 @@ interface WritingOSState {
   openExpanded: (kind: ExpandedItem["kind"], key: string | number) => void;
   closeExpanded: () => void;
   toggleNoteResolved: (id: string) => void;
+  toggleNotePinned: (id: string) => void;
   deleteNote: (id: string) => void;
   updateNoteBody: (id: string, body: DraftPartialBlock[]) => void;
   /** Persists (or clears, passing `null`) an OCR result onto one attachment
@@ -138,6 +169,11 @@ interface WritingOSState {
   setNoteAttachmentTranscription: (id: string, attachmentUrl: string, transcription: AttachmentTranscription | null) => void;
   removeNoteTag: (id: string, kind: ResolvedTag["kind"], tagId: string) => void;
   addNoteTag: (id: string, target: MentionTarget) => void;
+  /** Merges notes, in the order given, into a new note; the notes go to
+   * Trash (MERGE_SPEC.md). Resolves to the new note. */
+  mergeNotes: (ids: string[]) => Promise<Note>;
+  /** Undoes a merge: the notes come back, the merged note goes. */
+  unmergeNote: (id: string) => Promise<void>;
   setPanelMode: (m: PanelPresentation) => void;
   resolveComment: (key: string, id: string) => void;
   setReplyDraft: (key: string, v: string) => void;
@@ -148,6 +184,46 @@ interface WritingOSState {
    * from Trash) to the list, so every screen showing it updates. */
   addNoteToList: (note: Note) => void;
   setDocMode: (m: DocMode) => void;
+
+  // research — the same actions as a note's, on its own list
+  /** Creates a research item tagged for `scope` (as a note sent from there
+   * would be), with what's been written so far. */
+  createResearch: (scope: NoteScope, brief: DraftPartialBlock[], extra?: MentionTarget[]) => Promise<Research | null>;
+  /** The links an item made for `scope` would get — to show a new,
+   * not-yet-saved research item's tags. */
+  linksForScope: (scope: NoteScope, extra?: MentionTarget[]) => Note["links"];
+  patchResearch: (id: string, patch: ResearchPatch) => void;
+  deleteResearch: (id: string) => void;
+  addResearchTag: (id: string, target: MentionTarget) => void;
+  removeResearchTag: (id: string, kind: ResolvedTag["kind"], tagId: string) => void;
+  addResearchToList: (r: Research) => void;
+  /** Runs an item's brief (artifacts/RESEARCH_SPEC.md, Phase 2), in the
+   * background. Resolves to the reason it couldn't start, or null. */
+  runResearch: (id: string, brief?: DraftPartialBlock[]) => Promise<string | null>;
+  /** Looks into one follow-up question (Phase 3) and inserts what it finds
+   * into the findings. Resolves to the reason it couldn't start, or null. */
+  followUpResearch: (id: string, ask: string, suggestion?: string) => Promise<string | null>;
+  /** A note made from a research item (a passage of its findings, with
+   * the writer's own words): tagged as the item is, and linked
+   * `derived-from` it. Resolves to the note, or null if it couldn't save. */
+  noteFromResearch: (researchId: string, body: DraftPartialBlock[]) => Promise<Note | null>;
+  /** Removes a suggestion to explore further (decision 23). */
+  dismissResearchSuggestion: (id: string, suggestion: string) => void;
+  /** Stops an item's run at once; what it recorded is kept. */
+  /** Stops one follow-up (by its id), or with none given, every run on
+   * the item. */
+  stopResearch: (id: string, followup?: string) => void;
+  /** A later run's write-up: put it in place of the findings, or drop it. */
+  settleResearchProposal: (id: string, accept: boolean) => void;
+  /** Each running item's live progress, by id. */
+  /** Per item, every run going on it, oldest first: a run of the whole
+   * brief, or its side-by-side follow-ups (`key` set). */
+  researchProgress: Record<string, ResearchProgress[]>;
+  enrichResearch: (r: Research) => EnrichedResearch;
+  /** The active project's research, newest first. */
+  researchDesc: EnrichedResearch[];
+  /** Every research item, newest first (the Inbox's Research list). */
+  researchFeedDesc: EnrichedResearch[];
 
   // derived
   enrichNote: (n: Note) => EnrichedNote;
@@ -161,6 +237,7 @@ const WritingOSContext = createContext<WritingOSState | null>(null);
 
 export function WritingOSProvider({ children }: { children: ReactNode }) {
   const [notes, setNotes] = useState<Note[]>([]);
+  const [research, setResearch] = useState<Research[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [variantsData, setVariantsData] = useState<Record<string, BlockVariant[]>>({});
   const [activeProject, setActiveProject] = useState("");
@@ -191,16 +268,75 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     setProjectsList((prev) => prev.map((p) => (p.slug === slug ? { ...p, ...patch } : p)));
   // Reorders local state immediately (drag-and-drop feedback), then persists
   // the new order to the vault in the background.
-  const reorderProjectsInList = (slugs: string[]) => {
+  const reorderProjectsInList = (slugs: string[], folder?: string | null) => {
+    const file = (p: Project): Project => {
+      if (folder === undefined) return p;
+      const { folder: _old, ...rest } = p;
+      return folder ? { ...rest, folder } : rest;
+    };
     setProjectsList((prev) => {
       const bySlug = new Map(prev.map((p) => [p.slug, p]));
       const moved = new Set(slugs);
-      return [...slugs.map((s) => bySlug.get(s)).filter((p): p is Project => !!p), ...prev.filter((p) => !moved.has(p.slug))];
+      return [
+        ...slugs.map((s) => bySlug.get(s)).filter((p): p is Project => !!p).map(file),
+        ...prev.filter((p) => !moved.has(p.slug)),
+      ];
     });
     fetch("/api/projects/reorder", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slugs }),
+      body: JSON.stringify(folder === undefined ? { slugs } : { slugs, folder }),
+    }).catch(() => {});
+  };
+
+  const [folders, setFolders] = useState<Folder[]>([]);
+  useEffect(() => {
+    fetch("/api/folders")
+      .then((res) => res.json())
+      .then(setFolders)
+      .catch(() => {});
+  }, []);
+  const createFolder = async (title = "") => {
+    const res = await fetch("/api/folders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    }).catch(() => null);
+    if (!res?.ok) return null;
+    const folder: Folder = await res.json();
+    setFolders((prev) => [folder, ...prev]);
+    return folder;
+  };
+  const renameFolder = (id: string, title: string) => {
+    if (!title.trim()) return;
+    setFolders((prev) => prev.map((f) => (f.id === id ? { ...f, title: title.trim() } : f)));
+    fetch(`/api/folders/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    }).catch(() => {});
+  };
+  const deleteFolder = (id: string) => {
+    setFolders((prev) => prev.filter((f) => f.id !== id));
+    setProjectsList((prev) =>
+      prev.map((p) => {
+        if (p.folder !== id) return p;
+        const { folder: _old, ...rest } = p;
+        return rest;
+      })
+    );
+    fetch(`/api/folders/${id}`, { method: "DELETE" }).catch(() => {});
+  };
+  const reorderFolders = (ids: string[]) => {
+    setFolders((prev) => {
+      const byId = new Map(prev.map((f) => [f.id, f]));
+      const set = new Set(ids);
+      return [...ids.map((id) => byId.get(id)).filter((f): f is Folder => !!f), ...prev.filter((f) => !set.has(f.id))];
+    });
+    fetch("/api/folders/reorder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
     }).catch(() => {});
   };
 
@@ -214,6 +350,10 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     fetch("/api/notes")
       .then((res) => res.json())
       .then(setNotes)
+      .catch(() => {});
+    fetch("/api/research")
+      .then((res) => res.json())
+      .then(setResearch)
       .catch(() => {});
     fetch("/api/comments")
       .then((res) => res.json())
@@ -254,7 +394,27 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
   const [panelMode, setPanelMode] = useState<PanelPresentation>("collapsed");
   const [openMenu, setOpenMenu] = useState<string | number | null>(null);
   const [expandedItem, setExpandedItem] = useState<ExpandedItem | null>(null);
-  const [noteDrafts, setNoteDrafts] = useState<Record<string, NoteDraft>>({});
+  const [drafts, setDrafts] = useState<ComposerDrafts>(EMPTY_DRAFTS);
+  const noteDrafts = drafts.note;
+  const setNoteDrafts = (update: (prev: Record<string, NoteDraft>) => Record<string, NoteDraft>) =>
+    setDrafts((prev) => ({ ...prev, note: update(prev.note) }));
+  // Drafts saved in the browser load after mount (the server has none, so
+  // the first render must match it), merged under anything already typed.
+  useEffect(() => {
+    const saved = loadComposerDrafts();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time load from browser storage after hydration
+    setDrafts((prev) => ({ note: { ...saved.note, ...prev.note }, research: { ...saved.research, ...prev.research } }));
+  }, []);
+  // Skips the first run, which would save the still-empty initial state
+  // over what's stored before the load above lands.
+  const draftsSaveReady = useRef(false);
+  useEffect(() => {
+    if (!draftsSaveReady.current) {
+      draftsSaveReady.current = true;
+      return;
+    }
+    saveComposerDrafts(drafts);
+  }, [drafts]);
   const [docMode, setDocMode] = useState<DocMode>("edit");
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const setReplyDraft = (blockId: string, v: string) => setReplyDrafts((prev) => ({ ...prev, [blockId]: v }));
@@ -279,7 +439,7 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
   // One set of note actions, whatever screen the note is on: optimistic
   // local update, then a PATCH to the note itself. Links the server
   // relabels (a project's current title) are taken back from its reply.
-  const patchNote = (id: string, patch: Partial<Pick<Note, "body" | "resolved" | "attachments" | "links">>) => {
+  const patchNote = (id: string, patch: Partial<Pick<Note, "body" | "resolved" | "pinned" | "attachments" | "links">>) => {
     setNotes((prev) => prev.map((n) => (n.id === id ? { ...n, ...patch } : n)));
     fetch(`/api/notes/${id}`, {
       method: "PATCH",
@@ -297,6 +457,10 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
   const toggleNoteResolved = (id: string) => {
     const note = noteById(id);
     if (note) patchNote(id, { resolved: !note.resolved });
+  };
+  const toggleNotePinned = (id: string) => {
+    const note = noteById(id);
+    if (note) patchNote(id, { pinned: !note.pinned });
   };
   const deleteNote = (id: string) => {
     setNotes((prev) => prev.filter((n) => n.id !== id));
@@ -433,6 +597,29 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
 
   const addNoteToList = (note: Note) => setNotes((prev) => [...prev, note]);
 
+  const mergeNotes = async (ids: string[]) => {
+    const res = await fetch("/api/notes/merge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notes: ids }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error || "Couldn't merge the notes");
+    const { note, merged } = data as { note: Note; merged: string[] };
+    setNotes((prev) => [...prev.filter((n) => !merged.includes(n.id)), note]);
+    if (expandedItem?.kind === "note" && merged.includes(String(expandedItem.key))) closeExpanded();
+    return note;
+  };
+  const unmergeNote = async (id: string) => {
+    const res = await fetch(`/api/notes/${encodeURIComponent(id)}/unmerge`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error || "Couldn't unmerge the note");
+    const { restored } = data as { restored: Note[] };
+    // The list is oldest first (ids are time-ordered): the notes go back in their places.
+    setNotes((prev) => [...prev.filter((n) => n.id !== id && !restored.some((r) => r.id === n.id)), ...restored].sort((a, b) => a.id.localeCompare(b.id)));
+    if (expandedItem?.kind === "note" && expandedItem.key === id) closeExpanded();
+  };
+
   const postNote = (body: DraftPartialBlock[], links: Note["links"], attachments: Attachment[]) => {
     fetch("/api/notes", {
       method: "POST",
@@ -459,22 +646,32 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     setNoteDrafts((prev) => ({ ...prev, [key]: { ...(prev[key] ?? defaultNoteDraft(scope)), ...patch } }));
   };
 
+  const researchDraft = (scope: NoteScope) => drafts.research[noteScopeKey(scope, activeProjectId)] ?? EMPTY_NOTE_DRAFT;
+  const setResearchDraft = (scope: NoteScope, patch: Partial<NoteDraft>) => {
+    const key = noteScopeKey(scope, activeProjectId);
+    setDrafts((prev) => ({ ...prev, research: { ...prev.research, [key]: { ...(prev.research[key] ?? EMPTY_NOTE_DRAFT), ...patch } } }));
+  };
+  const clearResearchDraft = (scope: NoteScope) => {
+    const key = noteScopeKey(scope, activeProjectId);
+    setDrafts((prev) => {
+      const research = { ...prev.research };
+      delete research[key];
+      return { ...prev, research };
+    });
+  };
+
   // Every note composer submits through here. Inbox captures are filed
   // nowhere; every tag is an `about` link. Elsewhere, a note is filed under
   // the project in view if it's still tagged with that project or anything
   // in it, and under the first of its sections that's tagged; with those
   // tags removed it's filed nowhere, like an Inbox capture. The panel's
   // notes are always filed under the project.
-  const addNote = (scope: NoteScope) => {
-    const key = noteScopeKey(scope, activeProjectId);
-    const { text, links: picked, attachments } = noteDraft(scope);
+  const linksFor = (scope: NoteScope, picked: MentionTarget[]): Note["links"] => {
     // A place view's note is always about that place, whatever else is picked.
     const targets =
       scope.kind === "place" && !picked.some((t) => t.kind === scope.place.kind && t.id === scope.place.id)
         ? [scope.place, ...picked]
         : picked;
-    const raw = text.trim();
-    if (!raw) return;
     const inProject = (t: MentionTarget) => (t.kind === "project" ? t.id : t.projectId) === activeProjectId;
     const home =
       scope.kind !== "inbox" && activeProjectId && (scope.kind === "project" || targets.some(inProject))
@@ -484,13 +681,206 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
             section: targets.find((t) => t.kind === "section" && inProject(t))?.id ?? null,
           }
         : null;
+    return linksForNewNote(targets, home);
+  };
+  const addNote = (scope: NoteScope) => {
+    const key = noteScopeKey(scope, activeProjectId);
+    const { text, links: picked, attachments } = noteDraft(scope);
+    const raw = text.trim();
+    // A file on its own is a note: the text is optional once something's attached.
+    if (!raw && attachments.length === 0) return;
     setNoteDrafts((prev) => {
       const next = { ...prev };
       delete next[key];
       return next;
     });
-    postNote(parseMarkdownToBlocks(raw), linksForNewNote(targets, home), attachments);
+    postNote(parseMarkdownToBlocks(raw), linksFor(scope, picked), attachments);
   };
+
+  // Research: the same shape of actions as a note's — optimistic local
+  // update, then a PATCH; links the server relabels come back from it.
+  const createResearch = async (scope: NoteScope, brief: DraftPartialBlock[], extra: MentionTarget[] = []) => {
+    try {
+      const res = await fetch("/api/research", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brief, links: linksFor(scope, extra) }),
+      });
+      if (!res.ok) return null;
+      const created = (await res.json()) as Research;
+      setResearch((prev) => [...prev, created]);
+      return created;
+    } catch {
+      return null;
+    }
+  };
+  const patchResearch = (id: string, patch: ResearchPatch) => {
+    const { settle, ...fields } = patch;
+    setResearch((prev) =>
+      prev.map((r) =>
+        r.id === id ? { ...r, ...fields, ...(settle !== undefined ? { inserted: r.inserted?.filter((i) => i.id !== settle) } : {}) } : r
+      )
+    );
+    fetch(`/api/research/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    })
+      .then((res) => (res.ok && patch.links ? res.json() : null))
+      .then((saved: Research | null) => {
+        if (saved) setResearch((prev) => prev.map((r) => (r.id === id ? { ...r, links: saved.links } : r)));
+      })
+      .catch(() => {});
+  };
+  const researchById = (id: string) => research.find((r) => r.id === id);
+  const noteFromResearch = async (researchId: string, body: DraftPartialBlock[]) => {
+    const r = researchById(researchId);
+    try {
+      const res = await fetch("/api/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          body,
+          // Its tags only; the item's `cites` stay with the research.
+          links: (r?.links ?? []).filter((l) => l.rel === "filed-under" || l.rel === "about"),
+          from: researchId,
+        }),
+      });
+      if (!res.ok) return null;
+      const note = (await res.json()) as Note;
+      addNoteToList(note);
+      return note;
+    } catch {
+      return null;
+    }
+  };
+  const deleteResearch = (id: string) => {
+    setResearch((prev) => prev.filter((r) => r.id !== id));
+    if (expandedItem?.kind === "research" && expandedItem.key === id) closeExpanded();
+    fetch(`/api/research/${id}`, { method: "DELETE" }).catch(() => {});
+  };
+  const addResearchTag = (id: string, target: MentionTarget) => {
+    const r = researchById(id);
+    if (r) patchResearch(id, { links: withTag(r.links, target) });
+  };
+  const removeResearchTag = (id: string, kind: ResolvedTag["kind"], tagId: string) => {
+    const r = researchById(id);
+    if (r) patchResearch(id, { links: withoutTag(r.links, kind, tagId) });
+  };
+  const addResearchToList = (r: Research) => setResearch((prev) => [...prev.filter((x) => x.id !== r.id), r]);
+  /** In place, so the list keeps its order. */
+  const replaceResearch = (r: Research) => setResearch((prev) => prev.map((x) => (x.id === r.id ? r : x)));
+
+  // Runs: started and stopped here, then polled while any item is running,
+  // so its row and its opened view both follow it, wherever it was started.
+  const [researchProgress, setResearchProgress] = useState<Record<string, ResearchProgress[]>>({});
+  const startRun = async (id: string, payload: { brief?: DraftPartialBlock[]; followup?: string; suggestion?: string }): Promise<string | null> => {
+    try {
+      const res = await fetch(`/api/research/${id}/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) return (body as { error?: string }).error ?? "Couldn't start the run.";
+      const started = body as { progress?: ResearchProgress[]; followup?: ResearchFollowup };
+      if (started.progress) setResearchProgress((prev) => ({ ...prev, [id]: started.progress! }));
+      const followup = started.followup;
+      setResearch((prev) =>
+        prev.map((r) =>
+          r.id === id
+            ? {
+                ...r,
+                status: "running",
+                error: undefined,
+                // A run of the whole brief settles every follow-up's marks
+                // as kept; a follow-up leaves the others' marked.
+                ...(followup ? { followups: [...(r.followups ?? []), followup] } : { inserted: undefined }),
+                ...(payload.suggestion ? { suggestions: r.suggestions?.filter((x) => x.id !== payload.suggestion) } : {}),
+              }
+            : r
+        )
+      );
+      return null;
+    } catch {
+      return "Couldn't start the run.";
+    }
+  };
+  const runResearch = (id: string, brief?: DraftPartialBlock[]) => startRun(id, brief ? { brief } : {});
+  const followUpResearch = (id: string, ask: string, suggestion?: string) => startRun(id, { followup: ask, ...(suggestion ? { suggestion } : {}) });
+  const dismissResearchSuggestion = (id: string, suggestion: string) => {
+    setResearch((prev) => prev.map((r) => (r.id === id ? { ...r, suggestions: r.suggestions?.filter((x) => x.id !== suggestion) } : r)));
+    fetch(`/api/research/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dismiss: suggestion }),
+    }).catch(() => {});
+  };
+  const stopResearch = (id: string, followup?: string) => {
+    setResearchProgress((prev) =>
+      prev[id] ? { ...prev, [id]: prev[id].map((p) => (!followup || p.key === followup ? { ...p, activity: "Stopping" } : p)) } : prev
+    );
+    fetch(`/api/research/${id}/run${followup ? `?run=${encodeURIComponent(followup)}` : ""}`, { method: "DELETE" }).catch(() => {});
+  };
+  const settleResearchProposal = (id: string, accept: boolean) => {
+    setResearch((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, ...(accept && r.proposal ? { body: r.proposal } : {}), proposal: undefined } : r))
+    );
+    fetch(`/api/research/${id}/proposal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accept }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((saved: Research | null) => saved && replaceResearch(saved))
+      .catch(() => {});
+  };
+  // Per item, which runs the last poll saw going, to notice one ending.
+  const lastRunKeys = useRef<Record<string, string>>({});
+  const runningIds = research
+    .filter((r) => r.status === "running")
+    .map((r) => r.id)
+    .join(",");
+  useEffect(() => {
+    if (!runningIds) return;
+    const ids = runningIds.split(",");
+    let cancelled = false;
+    const poll = async () => {
+      for (const id of ids) {
+        try {
+          const res = await fetch(`/api/research/${id}/run`);
+          if (!res.ok || cancelled) continue;
+          const body = (await res.json()) as { progress?: ResearchProgress[]; research?: Research };
+          if (cancelled) return;
+          const progress = body.progress ?? [];
+          // The item is taken as the server has it each time a run ends
+          // (follow-ups end one by one, each adding to the findings), not
+          // on every tick, which would race the writer's own saves.
+          const keys = progress.map((p) => p.key ?? "").join(",");
+          const ended = lastRunKeys.current[id] !== undefined && lastRunKeys.current[id] !== keys;
+          lastRunKeys.current[id] = keys;
+          if (body.research && (ended || !progress.length)) replaceResearch(body.research);
+          if (progress.length) setResearchProgress((prev) => ({ ...prev, [id]: progress }));
+          else {
+            delete lastRunKeys.current[id];
+            setResearchProgress((prev) => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
+          }
+        } catch {
+          // Try again on the next tick.
+        }
+      }
+    };
+    void poll();
+    const timer = setInterval(poll, 1500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [runningIds]);
 
   const projectFor = (id: string): ProjectLookup | undefined => {
     const p = projectsList.find((p) => p.id === id);
@@ -504,9 +894,15 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     ? notes.filter((n) => isListedIn(n.links, activeProjectId)).reverse().map(enrichNote)
     : [];
   const feedDesc = [...notes].reverse().map(enrichNote);
+  const enrichResearch = (r: Research): EnrichedResearch => ({ ...r, tags: resolveTags(r.links, projectFor) });
+  const researchDesc = activeProjectId
+    ? research.filter((r) => isListedIn(r.links, activeProjectId)).reverse().map(enrichResearch)
+    : [];
+  const researchFeedDesc = [...research].reverse().map(enrichResearch);
 
   const value: WritingOSState = {
     notes,
+    research,
     commentsData,
     variantsData,
     addVariant,
@@ -525,11 +921,19 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     removeProjectFromList,
     patchProjectInList,
     reorderProjectsInList,
+    folders,
+    createFolder,
+    renameFolder,
+    deleteFolder,
+    reorderFolders,
     panelMode,
     openMenu,
     expandedItem,
     noteDraft,
     setNoteDraft,
+    researchDraft,
+    setResearchDraft,
+    clearResearchDraft,
     docMode,
     replyDrafts,
     pdfViewer,
@@ -541,6 +945,7 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     openExpanded,
     closeExpanded,
     toggleNoteResolved,
+    toggleNotePinned,
     deleteNote,
     updateNoteBody,
     setNoteAttachmentTranscription,
@@ -552,7 +957,26 @@ export function WritingOSProvider({ children }: { children: ReactNode }) {
     addReply,
     addNote,
     addNoteToList,
+    mergeNotes,
+    unmergeNote,
     setDocMode,
+    createResearch,
+    linksForScope: (scope: NoteScope, extra: MentionTarget[] = []) => linksFor(scope, extra),
+    patchResearch,
+    deleteResearch,
+    addResearchTag,
+    removeResearchTag,
+    addResearchToList,
+    runResearch,
+    followUpResearch,
+    noteFromResearch,
+    dismissResearchSuggestion,
+    stopResearch,
+    settleResearchProposal,
+    researchProgress,
+    enrichResearch,
+    researchDesc,
+    researchFeedDesc,
     enrichNote,
     notesDesc,
     feedDesc,

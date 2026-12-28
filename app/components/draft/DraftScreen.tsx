@@ -12,6 +12,7 @@ import { AgentPicker } from "@/app/components/draft/AgentPicker";
 import { AgentProvider } from "@/app/lib/writing-os/agent";
 import { SectionPageProvider } from "@/app/lib/writing-os/sectionPage";
 import { nearestSectionId } from "@/app/lib/writing-os/sections";
+import { flashBlock } from "@/app/lib/writing-os/flashBlock";
 import { AGENT_IDS, agentDeclaration, type AgentId } from "@/lib/plugins/writing-assist/agents";
 import { isSkillOn } from "@/lib/plugins/writing-assist/switches";
 import { documentPlainText } from "@/app/lib/writing-os/blockText";
@@ -49,7 +50,6 @@ export function DraftScreen({
   initialDocument,
   enabledPlugins,
   skillsOff,
-  openBlockId,
 }: {
   project: Project;
   initialDocument: DraftPartialBlock[];
@@ -57,10 +57,6 @@ export function DraftScreen({
   enabledPlugins: string[];
   /** The skills switched off globally (`<plugin>/<skill>`). */
   skillsOff: string[];
-  /** Landed on from clicking a "#" block tag chip elsewhere (`?block=` on
-   * the URL) — opens straight to that block fullscreen, once, then the
-   * param is stripped. */
-  openBlockId?: string;
 }) {
   // A rename re-slugs the project. The URL follows with a bare
   // `history.replaceState`, not a router navigation: a new `[slug]` would
@@ -95,7 +91,6 @@ export function DraftScreen({
         onSlugChange={setSlug}
         enabledPlugins={enabledPlugins}
         skillsOff={skillsOff}
-        openBlockId={openBlockId}
       />
     </DraftEditorProvider>
   );
@@ -107,7 +102,6 @@ function DraftScreenInner({
   onSlugChange,
   enabledPlugins,
   skillsOff,
-  openBlockId,
 }: {
   project: Project;
   /** The project's live slug — `project.slug` until a rename moves it. */
@@ -115,7 +109,6 @@ function DraftScreenInner({
   onSlugChange: (slug: string) => void;
   enabledPlugins: string[];
   skillsOff: string[];
-  openBlockId?: string;
 }) {
   const [title, setTitle] = useState(project.title);
   const [subtitle, setSubtitle] = useState(project.subtitle);
@@ -164,9 +157,13 @@ function DraftScreenInner({
 
   // A "#" block tag's `?block=` opens that block, on the page it's on: its
   // section's, if it's in one. A section tag's `?section=` is simply that
-  // section's page (below). One-shot, right after landing.
+  // section's page (below). Read off the live URL, not just the landing one,
+  // so it also works when already on this writing; the param is stripped
+  // once it's acted on.
+  const blockParam = searchParams.get("block") ?? undefined;
   useEffect(() => {
-    if (!openBlockId) return;
+    if (!blockParam) return;
+    const openBlockId = blockParam;
     const find = (blocks: typeof draftDoc): (typeof draftDoc)[number] | undefined => {
       for (const b of blocks) {
         const hit = b.id === openBlockId ? b : find(b.children as typeof draftDoc);
@@ -183,7 +180,36 @@ function DraftScreenInner({
     window.history.replaceState(null, "", section ? `/${project.slug}?section=${section}` : `/${project.slug}`);
     openExpanded("block", openBlockId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [blockParam]);
+
+  // A search result found in the brief (`?brief=1&find=…`) opens the brief
+  // and goes to the block the text is in.
+  const briefParam = searchParams.get("brief");
+  const findParam = searchParams.get("find");
+  const [prevBriefParam, setPrevBriefParam] = useState<string | null>(null);
+  if (briefParam !== prevBriefParam) {
+    setPrevBriefParam(briefParam);
+    if (briefParam) setBriefOpen(true);
+  }
+  useEffect(() => {
+    if (!briefParam) return;
+    window.history.replaceState(null, "", `/${slug}`);
+    if (findParam) flashBlock(() => document.querySelector(".wos-brief-editor"), { text: findParam });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [briefParam]);
+
+  // A search result's `?at=` goes to that block where it sits in the
+  // writing — its section's page, if it's in one — scrolls to it and
+  // flashes it. A section itself is just its page.
+  const atParam = searchParams.get("at") ?? undefined;
+  useEffect(() => {
+    if (!atParam) return;
+    const id = atParam;
+    const section = nearestSectionId(draftDoc, id);
+    window.history.replaceState(null, "", section ? `/${slug}?section=${section}` : `/${slug}`);
+    if (section !== id) flashBlock(() => scrollRef.current, { id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [atParam]);
 
   useEffect(() => {
     setActiveProject(projectDisplayTitle(project));
@@ -327,6 +353,7 @@ function DraftScreenInner({
   // over the right dock (in place of the notes panel) rather than replacing
   // the document, so it's only ever fully hidden if the user goes fullscreen.
   const panelOpen = panelMode !== "collapsed" || !!expandedItem;
+  const picking = !agent && !hasText && !started;
   return (
     <AgentProvider value={{ agent, declaration, setAgent }}>
       <SectionPageProvider value={sectionPage}>
@@ -349,7 +376,7 @@ function DraftScreenInner({
               onOpenPlugins={() => setPluginsOpen(true)}
               onOpenShortcuts={() => setShortcutsOpen(true)}
               brief={brief}
-              typePicker={!agent && !hasText && !started ? <AgentPicker agents={AGENT_IDS} onPick={start} /> : undefined}
+              typePicker={picking ? <AgentPicker agents={AGENT_IDS} onPick={start} /> : undefined}
               suggestFor={isSkillOn("suggest-title", pluginOverrides, enabledPlugins, skillsOff) ? project.id : undefined}
             />
           </div>

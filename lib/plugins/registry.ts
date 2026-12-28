@@ -1,4 +1,5 @@
 import { ocrPlugin } from "./ocr";
+import { researchPlugin } from "./research";
 import { writingAssistPlugin } from "./writing-assist";
 import type { Plugin, PluginManifest } from "./types";
 
@@ -12,6 +13,7 @@ import type { Plugin, PluginManifest } from "./types";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const PLUGINS: Record<string, Plugin<any, any>> = {
   [ocrPlugin.manifest.id]: ocrPlugin,
+  [researchPlugin.manifest.id]: researchPlugin,
   [writingAssistPlugin.manifest.id]: writingAssistPlugin,
 };
 

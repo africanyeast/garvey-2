@@ -14,7 +14,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "body is required" }, { status: 400 });
   }
   try {
-    const note = await createNote({ body: body.body, links: body.links, attachments: body.attachments });
+    if (body.from !== undefined && typeof body.from !== "string") {
+      return NextResponse.json({ error: "from must be a research id" }, { status: 400 });
+    }
+    const note = await createNote({ body: body.body, links: body.links, attachments: body.attachments, from: body.from });
     return NextResponse.json(note, { status: 201 });
   } catch (err) {
     if (err instanceof StoreError) return NextResponse.json({ error: err.message }, { status: 400 });

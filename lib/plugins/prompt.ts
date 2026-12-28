@@ -1,5 +1,5 @@
 import { PART_PERMISSION, documentParts, documentText, renderSteps, renderSystem, type DraftParts, type Step } from "@/lib/context/resolve";
-import type { PluginContext, PluginManifest } from "./types";
+import { WEB_TOOLS, type PluginContext, type PluginManifest } from "./types";
 
 // What a plugin's code may use to turn its harness-built context into a
 // prompt. Kept apart from harness.ts so plugins never import anything that
@@ -54,5 +54,6 @@ export function missingPermissions(manifest: PluginManifest): string[] {
       if (!manifest.permissions.includes(PART_PERMISSION[part])) missing.add(`${part} needs ${PART_PERMISSION[part]}`);
     }
   }
+  if (manifest.tools?.some((t) => WEB_TOOLS.includes(t)) && !manifest.permissions.includes("use:web")) missing.add("web tools need use:web");
   return [...missing];
 }

@@ -16,6 +16,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   "write:draft": "Write to drafts",
   "read:style": "Read style profile",
   network: "Network access",
+  "use:web": "Search and read the web",
 };
 
 export const CONTEXT_LABELS: Record<string, string> = {

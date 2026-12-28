@@ -10,20 +10,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return { title: (await getProject(slug))?.title || "Untitled" };
 }
 
-export default async function ProjectPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ slug: string }>;
-  searchParams: Promise<{ section?: string; block?: string }>;
-}) {
+export default async function ProjectPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const project = await getProject(slug);
   if (!project) notFound();
   const [initialDocument, config] = await Promise.all([getDraft(slug), getOSConfig()]);
-  // `?section=` is read on the client: it picks which page of the writing
-  // shows, and changes without a server round trip.
-  const { block } = await searchParams;
+  // `?section=` and `?block=` are read on the client: they pick which page
+  // of the writing shows (and which block opens) without a server round trip.
 
   return (
     <DraftScreen
@@ -31,7 +24,6 @@ export default async function ProjectPage({
       initialDocument={initialDocument}
       enabledPlugins={config.plugins}
       skillsOff={config.skills_off ?? []}
-      openBlockId={block}
     />
   );
 }

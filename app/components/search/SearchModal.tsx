@@ -2,9 +2,15 @@
 
 import { useEffect, useRef, useState, Fragment } from "react";
 import { useRouter } from "next/navigation";
-import { Search, Inbox } from "lucide-react";
+import { Search, Inbox, Telescope } from "lucide-react";
 import type { SearchResult } from "@/lib/search";
 import { writingIcon } from "@/lib/plugins/writing-assist/agents";
+import { useWritingOS } from "@/app/lib/writing-os/context";
+import { flashBlock } from "@/app/lib/writing-os/flashBlock";
+
+/** The last search, kept for the session so reopening search picks up
+ * where it left off (shown selected, so typing replaces it). */
+let lastQuery = "";
 
 /** Splits `text` on case-insensitive occurrences of `query`, wrapping each
  * match in a <mark> — Notion-style highlighted search results. */
@@ -27,9 +33,24 @@ function Highlighted({ text, query }: { text: string; query: string }) {
   );
 }
 
+/** Where a result was found, on its row — so a brief or a note is never
+ * mistaken for the draft. */
+const WHERE_LABEL: Record<SearchResult["where"], string> = {
+  title: "Title",
+  brief: "Brief",
+  draft: "Draft",
+  note: "Note",
+  research: "Research",
+};
+
 export function SearchModal({ onClose }: { onClose: () => void }) {
   const router = useRouter();
-  const [query, setQuery] = useState("");
+  const { openExpanded } = useWritingOS();
+  const [query, setQueryState] = useState(lastQuery);
+  const setQuery = (q: string) => {
+    lastQuery = q;
+    setQueryState(q);
+  };
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -37,6 +58,7 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     inputRef.current?.focus();
+    inputRef.current?.select();
   }, []);
 
   useEffect(() => {
@@ -57,8 +79,22 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
     return () => clearTimeout(timer);
   }, [query]);
 
+  // A note opens straight to itself (expanded state lives above the page,
+  // so it survives the navigation); a draft match's `?at=` scrolls the
+  // writing to its block and flashes it; a brief match's `?brief=` opens it
+  // and flashes the block it's in; a note's block is flashed the same way.
   const go = (result: SearchResult) => {
     router.push(result.href);
+    if (result.kind === "note" && result.noteId) {
+      const id = result.noteId;
+      openExpanded("note", id);
+      flashBlock(() => document.querySelector(`[data-expanded-note="${CSS.escape(id)}"]`), { text: query.trim() });
+    }
+    if (result.kind === "research" && result.researchId) {
+      const id = result.researchId;
+      openExpanded("research", id);
+      flashBlock(() => document.querySelector(`[data-expanded-research="${CSS.escape(id)}"]`), { text: query.trim() });
+    }
     onClose();
   };
 
@@ -94,7 +130,7 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Search across projects and notes."
+            placeholder="Search across projects, notes and research."
             className="flex-1 bg-transparent border-none outline-none text-sm font-medium text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
           />
         </div>
@@ -106,10 +142,10 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
             </div>
           )}
           {results.map((result, i) => {
-            const Icon = result.kind === "note" ? Inbox : writingIcon(result.agent);
+            const Icon = result.kind === "note" ? Inbox : result.kind === "research" ? Telescope : writingIcon(result.agent);
             return (
               <button
-                key={`${result.kind}-${result.projectSlug}-${result.noteId ?? ""}-${i}`}
+                key={`${result.where}-${result.projectSlug}-${result.noteId ?? result.researchId ?? result.blockId ?? ""}-${i}`}
                 onClick={() => go(result)}
                 onMouseEnter={() => setActiveIndex(i)}
                 className={`w-full flex items-start gap-[10px] px-[16px] py-[10px] text-left cursor-pointer border-none ${
@@ -118,8 +154,13 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
               >
                 <Icon size={15} className="text-[var(--text-muted)] shrink-0 mt-[2px]" />
                 <div className="flex-1 min-w-0">
-                  <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                    <Highlighted text={result.title} query={query} />
+                  <div className="flex items-center gap-[6px] min-w-0">
+                    <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                      <Highlighted text={result.title} query={query} />
+                    </div>
+                    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] border border-[var(--border-default)] rounded-[4px] px-[4px] py-[0]">
+                      {WHERE_LABEL[result.where]}
+                    </span>
                   </div>
                   <div className="text-[11px] font-medium text-[var(--text-muted)] mt-[2px] line-clamp-2">
                     <Highlighted text={result.snippet} query={query} />

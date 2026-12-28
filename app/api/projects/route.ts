@@ -11,6 +11,7 @@ export async function POST(req: NextRequest) {
   const project = await createProject({
     title: typeof body.title === "string" ? body.title : undefined,
     brief: typeof body.brief === "string" ? body.brief : undefined,
+    folder: typeof body.folder === "string" ? body.folder : undefined,
   });
   return NextResponse.json(project, { status: 201 });
 }

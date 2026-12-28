@@ -1,6 +1,7 @@
-import { BlockNoteSchema, defaultBlockSpecs } from "@blocknote/core";
+import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from "@blocknote/core";
 import { createSectionBlockSpec } from "./blocks/section";
 import { createSectionLinkBlockSpec } from "./blocks/sectionLink";
+import { createSourceChipSpec } from "./blocks/sourceChip";
 
 /**
  * The block types available in the draft editor: paragraphs, headings, the
@@ -12,6 +13,9 @@ import { createSectionLinkBlockSpec } from "./blocks/sectionLink";
  * video blocks for this pass — a stated scope boundary, not an oversight;
  * widen by adding more entries from `defaultBlockSpecs` when that's
  * actually needed.
+ *
+ * Inline, beside text and links, `source`: a research finding's citation
+ * chip (`blocks/sourceChip.ts`).
  */
 export const draftSchema = BlockNoteSchema.create({
   blockSpecs: {
@@ -26,6 +30,10 @@ export const draftSchema = BlockNoteSchema.create({
     codeBlock: defaultBlockSpecs.codeBlock,
     section: createSectionBlockSpec(),
     sectionLink: createSectionLinkBlockSpec(),
+  },
+  inlineContentSpecs: {
+    ...defaultInlineContentSpecs,
+    source: createSourceChipSpec(),
   },
 });
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { MouseEvent } from "react";
-import { EllipsisVertical, Can, CircleCheck, RotateCcw } from "lucide-react";
+import { EllipsisVertical, Can, CircleCheck, RotateCcw, Pin, PinOff, Merge, Split } from "lucide-react";
 import { RowIconButton } from "@/app/components/shared/RowIconButton";
 import { DropdownMenu } from "@/app/components/shared/DropdownMenu";
 import { MenuRow } from "@/app/components/shared/MenuRow";
@@ -23,22 +23,39 @@ import { ConfirmDialog } from "@/app/components/shared/ConfirmDialog";
  *
  * `onToggleResolved` adds "Close note" / "Reopen note" — for the opened
  * note, which has no check box of its own (a list row keeps its box).
+ * `onTogglePinned` adds "Pin note" / "Unpin note" — where the list sorts
+ * pinned notes first (the Notes panel).
+ * `onMerge` adds "Merge with…", which starts picking notes to merge with
+ * this one, and `onUnmerge` "Unmerge", confirmed first, for a note made by
+ * merging (artifacts/MERGE_SPEC.md).
  */
 export function NoteMoreMenu({
   onDelete,
   resolved = false,
   onToggleResolved,
+  pinned = false,
+  onTogglePinned,
+  onMerge,
+  onUnmerge,
   reveal = true,
   className = "relative",
+  noun = "note",
 }: {
   onDelete: () => void;
   resolved?: boolean;
   onToggleResolved?: () => void;
+  pinned?: boolean;
+  onTogglePinned?: () => void;
+  onMerge?: () => void;
+  onUnmerge?: () => void;
   reveal?: boolean;
   className?: string;
+  /** What the thing is called in the menu ("note", "research"). */
+  noun?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [unmerging, setUnmerging] = useState(false);
 
   return (
     <div className={className}>
@@ -54,10 +71,43 @@ export function NoteMoreMenu({
       />
       {open && (
         <DropdownMenu className="right-[0] top-[24px]">
+          {onMerge && (
+            <MenuRow
+              icon={Merge}
+              label="Merge with…"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpen(false);
+                onMerge();
+              }}
+            />
+          )}
+          {onUnmerge && (
+            <MenuRow
+              icon={Split}
+              label="Unmerge"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpen(false);
+                setUnmerging(true);
+              }}
+            />
+          )}
+          {onTogglePinned && (
+            <MenuRow
+              icon={pinned ? PinOff : Pin}
+              label={pinned ? `Unpin ${noun}` : `Pin ${noun}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpen(false);
+                onTogglePinned();
+              }}
+            />
+          )}
           {onToggleResolved && (
             <MenuRow
               icon={resolved ? RotateCcw : CircleCheck}
-              label={resolved ? "Reopen note" : "Close note"}
+              label={resolved ? `Reopen ${noun}` : `Close ${noun}`}
               onClick={(e) => {
                 e.stopPropagation();
                 setOpen(false);
@@ -76,10 +126,22 @@ export function NoteMoreMenu({
           />
         </DropdownMenu>
       )}
+      {unmerging && onUnmerge && (
+        <ConfirmDialog
+          title="Unmerge this note?"
+          message="The notes it was made from come back from Trash as they were, and this note is deleted, with any edits made to it since the merge."
+          confirmLabel="Unmerge"
+          onConfirm={() => {
+            setUnmerging(false);
+            onUnmerge();
+          }}
+          onCancel={() => setUnmerging(false)}
+        />
+      )}
       {confirming && (
         <ConfirmDialog
           title="Move to trash?"
-          message="This note will be moved to trash. You can restore it later."
+          message={`This ${noun} will be moved to trash. You can restore it later.`}
           confirmLabel="Move to trash"
           onConfirm={() => {
             setConfirming(false);
