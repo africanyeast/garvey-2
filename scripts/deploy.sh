@@ -32,10 +32,22 @@ cat > "$PLIST" <<PLIST
 </plist>
 PLIST
 
+# Reloaded, not just restarted: launchd keeps the definition it loaded, so a
+# restart alone would ignore the plist written above (its port, say).
 if launchctl print "$TARGET" >/dev/null 2>&1; then
-  launchctl kickstart -k "$TARGET"
+  launchctl bootout "$TARGET" || true
+  for _ in $(seq 20); do launchctl print "$TARGET" >/dev/null 2>&1 || break; sleep 0.5; done
 else
   lsof -ti tcp:3001 | xargs kill 2>/dev/null || true   # stray nohup server
-  launchctl bootstrap "gui/$(id -u)" "$PLIST"
 fi
+launchctl bootstrap "gui/$(id -u)" "$PLIST"
+
+for _ in $(seq 40); do
+  if curl -s -o /dev/null http://localhost:3001/inbox; then
+    UP=1
+    break
+  fi
+  sleep 0.5
+done
+[ -n "${UP:-}" ] || { echo "Garvey didn't start; see $LOG" >&2; exit 1; }
 echo "Garvey running at http://localhost:3001 (log: $LOG)"
