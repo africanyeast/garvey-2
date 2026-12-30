@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ulid } from "ulid";
-import { directoryRows, folderCrumbs, recentWritings, type Sort } from "./directory";
-import { documentEnding } from "./blockText";
+import { directoryRows, folderCrumbs, recentRows, type Sort } from "./directory";
 import { formatDay, formatEdited } from "./time";
 import type { Folder, Project } from "./types";
 
@@ -17,32 +16,22 @@ const titles = (at: string | null, sort: Sort) => directoryRows(all, folders, at
 
 describe("the home page's directory", () => {
   test("folders and loose writings share one list, folders first", () => {
-    expect(titles(null, { key: "edited", reversed: false })).toEqual(["Empty", "Book", "b", "lost", "A"]);
-    expect(titles(null, { key: "title", reversed: false })).toEqual(["Book", "Empty", "A", "b", "lost"]);
-    expect(titles(null, { key: "added", reversed: true })).toEqual(["Book", "Empty", "b", "A", "lost"]);
+    expect(titles(null, "edited")).toEqual(["Empty", "Book", "b", "lost", "A"]);
+    expect(titles(null, "title")).toEqual(["Book", "Empty", "A", "b", "lost"]);
   });
   test("a folder counts everything inside it and takes its latest edit", () => {
-    const row = directoryRows(all, folders, null, { key: "title", reversed: false })[0];
+    const row = directoryRows(all, folders, null, "title")[0];
     expect(row).toMatchObject({ kind: "folder", count: 1, edited: Date.parse(day(12)) });
-    expect(titles(book.id, { key: "edited", reversed: false })).toEqual(["part one"]);
-    expect(titles(part.id, { key: "edited", reversed: false })).toEqual(["deep"]);
+    expect(titles(book.id, "edited")).toEqual(["part one"]);
+    expect(titles(part.id, "edited")).toEqual(["deep"]);
   });
   test("breadcrumbs, outermost first", () => {
     expect(folderCrumbs(folders, part.id).map((c) => c.label)).toEqual(["Book", "part one"]);
     expect(folderCrumbs(folders, "gone")).toEqual([]);
   });
   test("recent is by last edit, wherever it's filed", () => {
-    expect(recentWritings(all, 2).map((p) => p.title)).toEqual(["deep", "b"]);
+    expect(recentRows(all, 2).map((p) => p.title)).toEqual(["deep", "b"]);
   });
-});
-
-test("an ending is the last lines, cut from the front", () => {
-  const p = (content: string) => ({ type: "paragraph" as const, content });
-  expect(documentEnding([p("One."), p(""), p("Two.")])).toBe("One.\nTwo.");
-  expect(documentEnding([p("")])).toBe("");
-  const long = documentEnding([p("start " + "word ".repeat(100) + "end")], 30);
-  expect(long.startsWith("…word")).toBe(true);
-  expect(long.endsWith("word end")).toBe(true);
 });
 
 test("when it was edited", () => {

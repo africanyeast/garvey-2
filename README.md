@@ -4,8 +4,8 @@ A simple place to write anything: stories, scripts, essays, pamphlets. You take 
 
 ## What's in it
 
-- **Home**: the last things you worked on, then everything you've written, sorted by title, last edit or when it was added. Folders are optional and can go inside each other.
-- **Writing**: a page with sections, a brief, comments on blocks, a preview, version history and export.
+- **Home**: the last things you worked on, then everything you've written, by last edit or A to Z. Folders are optional and can go inside each other.
+- **Writing**: a page with sections, a focus mode, a brief, comments on blocks, a preview, version history and export.
 - **Notes**: captured in the inbox or beside a writing, and tagged to a writing, a section or a single block. Several notes can be merged into one.
 
 Claude helps with three things, and only when asked:
@@ -67,18 +67,9 @@ Both are gitignored, so your writing is never committed. Back them up yourself.
 
 ### Run a production build in the background
 
-For everyday use, run the production build as a background service on port 3001. It starts at login, restarts if it crashes, and logs to `~/Library/Logs/garvey.log`:
+For everyday use, open **Apps** in Raycast and choose Garvey. It runs the production build at [http://localhost:3001](http://localhost:3001) until you turn it off. Nothing starts at login.
 
-```bash
-bun run deploy
-```
-
-Run the same command after any change to build and restart on the new version. The first run installs the service (a launchd agent at `~/Library/LaunchAgents/com.garvey.server.plist`). Then open [http://localhost:3001](http://localhost:3001).
-
-```bash
-tail -f ~/Library/Logs/garvey.log                                 # follow the server's output
-launchctl bootout gui/$(id -u)/com.garvey.server                  # stop it (comes back on next deploy or login)
-```
+If the code changed since the last build, opening it there updates it first. If the build fails, the last working version opens. The switches live in `../local-apps`.
 
 ## Development
 

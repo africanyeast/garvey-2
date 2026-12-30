@@ -6,7 +6,6 @@ import { useCreateBlockNote } from "@blocknote/react";
 import { draftSchema, type DraftBlock, type DraftEditor, type DraftPartialBlock } from "./schema";
 import { SectionDropExtension } from "./sectionDrop";
 import { useWritingOS } from "./context";
-import { documentEnding } from "./blockText";
 import { DraftPageExtension, refreshRows, type DraftHost, type Page } from "./draftPage";
 import { joinDocument, splitDocument, type SplitDocument } from "./sections";
 
@@ -86,8 +85,8 @@ export function DraftEditorProvider({
   const live = useRef<{ editor: DraftEditor; page: Page } | null>(null);
   const [doc, setDoc] = useState<DraftBlock[]>(initial);
   const [savedAt, setSavedAt] = useState<string | null>(null);
-  // The home page lists writings by their last edit and shows how each
-  // ends, so a save is passed on to the list too.
+  // The home page lists writings by their last edit, so a save is
+  // passed on to the list too.
   const { patchProjectInList } = useWritingOS();
   const slug = useRef(projectSlug);
   useEffect(() => {
@@ -121,7 +120,7 @@ export function DraftEditorProvider({
           .then((body: { updatedAt?: string }) => {
             if (!body.updatedAt) return;
             setSavedAt(body.updatedAt);
-            patchProjectInList(saving, { updatedAt: body.updatedAt, ending: documentEnding(next) });
+            patchProjectInList(saving, { updatedAt: body.updatedAt });
           })
           .catch(() => {});
       }, 800);

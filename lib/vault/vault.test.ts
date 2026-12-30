@@ -488,9 +488,9 @@ describe("folders of writings", () => {
     expect((await P.getProject(chapter.slug))?.folder).toBeUndefined();
   });
 
-  test("the list is latest edit first, each with how it ends", async () => {
+  test("the list is latest edit first", async () => {
     const w = await P.createProject({ title: "Newest" });
     await D.saveDraft(w.slug, [...para("Start."), ...para("The end.")] as never);
-    expect((await P.listProjects())[0]).toMatchObject({ title: "Newest", ending: "Start.\nThe end." });
+    expect((await P.listProjects())[0]).toMatchObject({ title: "Newest" });
   });
 });

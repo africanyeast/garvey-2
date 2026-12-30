@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Can, ChevronRight, ClipboardCopy, Copy, CopyPlus, Download, EllipsisVertical, Eye, FileOutput, FileText, History, Keyboard, Pencil, StickyNotes } from "lucide-react";
+import { Can, ChevronRight, ClipboardCopy, Copy, CopyPlus, Download, EllipsisVertical, Eye, FileOutput, FileText, History, Keyboard, Maximize2, Pencil, StickyNotes } from "lucide-react";
 import { useWritingOS } from "@/app/lib/writing-os/context";
 import { useDraftEditor } from "@/app/lib/writing-os/editor-context";
 import { blockPlainText } from "@/app/lib/writing-os/blockText";
@@ -36,6 +36,8 @@ export function DraftEditor({
   onOpenBrief,
   onOpenShortcuts,
   brief,
+  focused,
+  onFocusedChange,
 }: {
   title: string;
   subtitle: string;
@@ -46,6 +48,9 @@ export function DraftEditor({
   onOpenShortcuts: () => void;
   /** The brief, for the export. */
   brief: string;
+  /** Focus mode: only the text shows. */
+  focused: boolean;
+  onFocusedChange: (focused: boolean) => void;
 }) {
   const { stop, setDocMode, docMode, panelMode, setPanelMode, openMenu, toggleMenu, closeMenu, activeProjectSlug } = useWritingOS();
   const { document: draftDoc, draft } = useDraftEditor();
@@ -93,14 +98,17 @@ export function DraftEditor({
   };
 
 
-  // ⌃P preview/edit, ⌃C copy, ⌃D duplicate — matches ShortcutsPanel. Control
+  // ⌃F focus, ⌃P preview/edit, ⌃C copy, ⌃D duplicate — matches ShortcutsPanel. Control
   // specifically (not ⌘), so it doesn't collide with browser copy/print on
   // any platform's Cmd bindings.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === "p") {
+      if (key === "f") {
+        e.preventDefault();
+        onFocusedChange(!focused);
+      } else if (key === "p") {
         e.preventDefault();
         togglePreview();
       } else if (key === "c") {
@@ -167,7 +175,7 @@ export function DraftEditor({
                   {subtitle}
                 </div>
               </span>
-              {updatedAt && (
+              {updatedAt && !focused && (
                 <>
                   <span className="text-[var(--text-muted)] text-sm select-none">•</span>
                   <span className="text-subtitle text-xs whitespace-nowrap">
@@ -179,9 +187,12 @@ export function DraftEditor({
           </div>
           )}
         </div>
-        {/* Brief, the notes & research panel, and the menu: one row of
+        {/* Focus, brief, the notes & research panel, and the menu: one row of
          * same-sized icon buttons, the panel's lit while it's open. */}
-        <div className="flex items-center gap-[2px] shrink-0 ml-[auto] relative">
+        <div className={`${focused ? "hidden" : "flex"} items-center gap-[2px] shrink-0 ml-[auto] relative`}>
+          <button onMouseDown={(e) => e.preventDefault()} onClick={() => onFocusedChange(true)} title="Focus (⌃F)" aria-label="Focus" className={headerIconButton(false)}>
+            <Maximize2 size={15} strokeWidth={1.7} />
+          </button>
           <button onClick={onOpenBrief} title="Brief" aria-label="Brief" className={headerIconButton(false)}>
             <FileText size={16} strokeWidth={1.7} />
           </button>

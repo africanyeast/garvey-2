@@ -2,8 +2,6 @@ import { SHARED_FIELDS, newId, type Thing } from "@/lib/store";
 import { liveProjectBySlug, projectContents, vault } from "./store";
 import { toProject } from "./shapes";
 import { slugify } from "./slug";
-import { documentEnding } from "@/app/lib/writing-os/blockText";
-import { parseBody } from "./blocks";
 import type { Project, TrashedProject } from "@/app/lib/writing-os/types";
 import { projectDisplayTitle } from "@/app/lib/writing-os/types";
 
@@ -65,12 +63,11 @@ function uniqueSlug(base: string, taken: Set<string>, except?: string): string {
   return slug;
 }
 
-/** Every writing, the last edited first, each with its ending for the home
- * page. */
+/** Every writing, the last edited first. */
 export async function listProjects(): Promise<Project[]> {
   const store = await vault();
   return (await store.list({ kind: "project" }))
-    .map((t) => ({ ...toProject(t), ending: documentEnding(parseBody(t.body)) }))
+    .map(toProject)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.slug.localeCompare(b.slug));
 }
 

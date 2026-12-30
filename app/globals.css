@@ -166,11 +166,15 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-a {
-  color: var(--text-link);
-}
-a:hover {
-  color: var(--text-link-hover);
+/* Only the default: in the base layer, so a link given its own colour
+   (a row on the home page, the top bar) keeps it. */
+@layer base {
+  a {
+    color: var(--text-link);
+  }
+  a:hover {
+    color: var(--text-link-hover);
+  }
 }
 
 textarea,
@@ -179,6 +183,11 @@ input {
 }
 
 /* Writing OS interaction helpers */
+
+/* Focus mode hides the comment and note counts beside the text. */
+.wos-focus .wos-marker {
+  display: none;
+}
 
 .wos-row .wos-reveal {
   opacity: 0;

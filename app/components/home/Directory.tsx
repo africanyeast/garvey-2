@@ -2,70 +2,41 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Can, EllipsisVertical, FileText, Folder as FolderIcon, FolderInput, FolderMinus, Pencil } from "lucide-react";
+import { Can, EllipsisVertical, FileText, Folder as FolderIcon, FolderInput, FolderMinus, Pencil } from "lucide-react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { useWritingOS } from "@/app/lib/writing-os/context";
-import { folderHref, folderPath, type DirectoryRow, type FolderRow, type Sort, type SortKey, type WritingRow } from "@/app/lib/writing-os/directory";
-import { formatDay, formatEdited } from "@/app/lib/writing-os/time";
+import { folderHref, folderPath, type DirectoryRow, type FolderRow, type WritingRow } from "@/app/lib/writing-os/directory";
+import { formatEdited } from "@/app/lib/writing-os/time";
 import type { Folder } from "@/app/lib/writing-os/types";
 import { DropdownMenu } from "@/app/components/shared/DropdownMenu";
 import { MenuFlyoutRow, MenuRow } from "@/app/components/shared/MenuRow";
 import { RowIconButton } from "@/app/components/shared/RowIconButton";
 import { folderDropId } from "@/app/components/shell/TopBar";
 
-const COLUMNS: { key: SortKey; label: string }[] = [
-  { key: "title", label: "Title" },
-  { key: "edited", label: "Last edited" },
-  { key: "added", label: "Added" },
-];
-// Added is the last column, right-aligned, and the one a narrow window drops.
-const grid = "grid gap-[12px] items-center px-[10px] grid-cols-[minmax(0,1fr)_110px] sm:grid-cols-[minmax(0,1fr)_130px_110px]";
-const addedCell = "hidden sm:block text-right";
-
 interface Actions {
   folders: Folder[];
-  /** The folder being looked at, or null at the top. */
-  at: string | null;
-  renaming: string | null;
-  onRenaming: (id: string | null) => void;
+  renaming?: string | null;
+  onRenaming?: (id: string | null) => void;
   onRemove: (row: DirectoryRow) => void;
+  /** Tells this list's drags from another's: a writing can be in both
+   * Recent and All. */
+  name: string;
+  /** Shows the folder each writing is in (Recent, which spans them all). */
+  showFolder?: boolean;
 }
 
-/** Folders and writings in one list, with a heading per column to sort by. */
-export function Directory({ rows, sort, onSort, ...actions }: Actions & { rows: DirectoryRow[]; sort: Sort; onSort: (key: SortKey) => void }) {
+/** What a drag id (`<list>:<writing>`) is dragging. */
+export const writingOfDragId = (dragId: string) => dragId.slice(dragId.indexOf(":") + 1);
+
+/** Folders and writings, a line each: what it is, when it was last edited,
+ * and a ⋮ menu. Recent and All are both this. */
+export function Directory({ rows, ...actions }: Actions & { rows: DirectoryRow[] }) {
   const [menu, setMenu] = useState<string | null>(null);
   const menuFor = (id: string) => ({ menuOpen: menu === id, onMenu: (open: boolean) => setMenu(open ? id : null) });
 
   return (
     <div>
       {menu && <div className="fixed inset-0 z-[9]" onClick={() => setMenu(null)} />}
-      <div className={`${grid} border-b border-[var(--border-default)] text-xs`}>
-        {COLUMNS.map(({ key, label }) => {
-          const active = sort.key === key;
-          // Titles start at A; dates at the latest.
-          const Arrow = (key === "title") === sort.reversed ? ArrowDown : ArrowUp;
-          return (
-            <div key={key} className={key === "added" ? addedCell : ""}>
-              <button
-                type="button"
-                onClick={() => onSort(key)}
-                title={active ? "Reverse the order" : `Sort by ${label.toLowerCase()}`}
-                className={`inline-flex items-center gap-[4px] py-[8px] px-0 border-none bg-transparent cursor-pointer hover:text-[var(--text-primary)] ${key === "added" ? "flex-row-reverse" : ""} ${
-                  active ? "font-semibold text-[var(--text-primary)]" : "text-[var(--text-muted)]"
-                }`}
-              >
-                {label}
-                {active && <Arrow size={12} strokeWidth={2} />}
-              </button>
-            </div>
-          );
-        })}
-      </div>
-      {rows.length === 0 && (
-        <p className="m-0 py-[28px] px-[10px] text-sm text-[var(--text-secondary)]">
-          {actions.at ? "This folder is empty. Start a new writing here, or move one in from its ⋮ menu." : "Nothing here yet. Start a new writing from the top right."}
-        </p>
-      )}
       {rows.map((row) =>
         row.kind === "folder" ? <FolderLine key={row.id} row={row} {...actions} {...menuFor(row.id)} /> : <WritingLine key={row.id} row={row} {...actions} {...menuFor(row.id)} />
       )}
@@ -83,7 +54,7 @@ function FolderLine({ row, renaming, onRenaming, onRemove, menuOpen, onMenu }: L
     <Line
       row={row}
       innerRef={setNodeRef}
-      className={isOver ? "shadow-[inset_0_0_0_1.5px_var(--text-link)] rounded-[6px]" : ""}
+      className={isOver ? "shadow-[inset_0_0_0_1.5px_var(--text-link)]" : ""}
       menuOpen={menuOpen}
       onMenu={onMenu}
       menu={
@@ -93,7 +64,7 @@ function FolderLine({ row, renaming, onRenaming, onRemove, menuOpen, onMenu }: L
             label="Rename"
             onClick={() => {
               onMenu(false);
-              onRenaming(row.id);
+              onRenaming?.(row.id);
             }}
           />
           <MenuRow
@@ -108,18 +79,18 @@ function FolderLine({ row, renaming, onRenaming, onRemove, menuOpen, onMenu }: L
       }
     >
       {renaming === row.id ? (
-        <span className="min-w-0 flex items-center gap-[10px] h-[44px]">
+        <span className="min-w-0 flex-1 flex items-center gap-[10px] h-[40px]">
           {icon}
           <NameInput
             initial={row.title}
             onDone={(title) => {
-              onRenaming(null);
+              onRenaming?.(null);
               if (title !== row.title) renameFolder(row.id, title);
             }}
           />
         </span>
       ) : (
-        <Link href={folderHref(row.id)} draggable={false} className="min-w-0 flex items-center gap-[10px] h-[44px] text-[var(--text-primary)] no-underline">
+        <Link href={folderHref(row.id)} draggable={false} className="min-w-0 flex-1 flex items-center gap-[10px] h-[40px] text-[var(--text-primary)] no-underline">
           {icon}
           <span className="text-sm font-medium truncate">{row.title}</span>
           <span title={`${row.count} ${row.count === 1 ? "writing" : "writings"}`} className="shrink-0 text-xs text-[var(--text-muted)] tabular-nums">
@@ -131,14 +102,17 @@ function FolderLine({ row, renaming, onRenaming, onRemove, menuOpen, onMenu }: L
   );
 }
 
-function WritingLine({ row, folders, at, onRemove, menuOpen, onMenu }: LineProps & { row: WritingRow }) {
+function WritingLine({ row, folders, name, showFolder, onRemove, menuOpen, onMenu }: LineProps & { row: WritingRow }) {
   const { fileProject } = useWritingOS();
-  const { listeners, setNodeRef, isDragging } = useDraggable({ id: row.id });
+  const { listeners, setNodeRef, isDragging } = useDraggable({ id: `${name}:${row.id}` });
   const moveTo = (folder: string | null) => {
     onMenu(false);
     fileProject(row.project.slug, folder);
   };
-  const others = folders.filter((f) => f.id !== at);
+  // Everything it's inside, outermost first; its own folder is the last.
+  const path = folderPath(folders, row.project.folder);
+  const own = path.at(-1);
+  const others = folders.filter((f) => f.id !== own?.id);
   return (
     <Line
       row={row}
@@ -149,12 +123,12 @@ function WritingLine({ row, folders, at, onRemove, menuOpen, onMenu }: LineProps
       onMenu={onMenu}
       menu={
         <>
-          {(others.length > 0 || at) && (
+          {(others.length > 0 || own) && (
             <MenuFlyoutRow icon={FolderInput} label="Move to">
               {others.map((f) => (
                 <MenuRow key={f.id} icon={FolderIcon} label={folderPath(folders, f.id).map((x) => x.title).join(" / ")} onClick={() => moveTo(f.id)} />
               ))}
-              {at && <MenuRow icon={FolderMinus} label="Out of all folders" onClick={() => moveTo(null)} />}
+              {own && <MenuRow icon={FolderMinus} label="Out of all folders" onClick={() => moveTo(null)} />}
             </MenuFlyoutRow>
           )}
           <MenuRow
@@ -168,16 +142,17 @@ function WritingLine({ row, folders, at, onRemove, menuOpen, onMenu }: LineProps
         </>
       }
     >
-      <Link href={`/${row.project.slug}`} draggable={false} className="min-w-0 flex items-center gap-[10px] h-[44px] text-[var(--text-primary)] no-underline">
+      <Link href={`/${row.project.slug}`} draggable={false} className="min-w-0 flex-1 flex items-center gap-[10px] h-[40px] text-[var(--text-primary)] no-underline">
         <FileText size={17} strokeWidth={1.7} className="shrink-0 text-[var(--text-muted)]" />
         <span className="text-sm font-medium truncate">{row.title}</span>
+        {showFolder && own && <span className="shrink-0 max-w-[40%] truncate text-xs text-[var(--text-muted)]">{own.title}</span>}
       </Link>
     </Line>
   );
 }
 
-/** A row: what it is, its two dates, and its ⋮ menu just outside the list
- * so the dates reach its edge. */
+/** A row: what it is, when it was last edited, and its ⋮ menu just outside
+ * the list, so the dates stay on its edge. */
 function Line({
   row,
   innerRef,
@@ -198,18 +173,18 @@ function Line({
   children: ReactNode;
 }) {
   return (
-    // Padded out past the list's edge, so reaching for ⋮ keeps the row hovered.
-    <div className="wos-row relative mr-[-32px] pr-[32px]">
+    // Out by its own padding, so icons and dates line up with the headings;
+    // and past that on the right, so reaching for ⋮ keeps the row hovered.
+    <div className="wos-row relative ml-[-10px] mr-[-42px] pr-[32px]">
       <div
         ref={innerRef}
         {...listeners}
-        className={`${grid} relative border-b border-[var(--border-default)] text-[13px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] ${className}`}
+        className={`flex items-center justify-between gap-[16px] px-[10px] rounded-[6px] text-[13px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] ${className}`}
       >
         {children}
-        <span suppressHydrationWarning className="whitespace-nowrap">{formatEdited(row.edited)}</span>
-        <span suppressHydrationWarning className={`${addedCell} whitespace-nowrap`}>{formatDay(row.added)}</span>
+        <span suppressHydrationWarning className="shrink-0 whitespace-nowrap">{formatEdited(row.edited)}</span>
       </div>
-      <div className="absolute right-[2px] top-[11px]">
+      <div className="absolute right-[2px] top-[9px]">
         <RowIconButton
           icon={<EllipsisVertical size={15} strokeWidth={1.8} />}
           label={row.kind === "folder" ? "Folder options" : "Writing options"}

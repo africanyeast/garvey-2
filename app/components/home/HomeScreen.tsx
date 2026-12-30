@@ -3,17 +3,35 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Can, FileText, FolderPlus } from "lucide-react";
+import { ArrowDownAZ, ArrowUpDown, Can, Clock, FileText, FolderPlus, Plus, type LucideIcon } from "lucide-react";
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { useWritingOS } from "@/app/lib/writing-os/context";
-import { directoryRows, folderCrumbs, folderPath, recentWritings, type DirectoryRow, type Sort } from "@/app/lib/writing-os/directory";
+import { directoryRows, folderCrumbs, recentRows, type DirectoryRow, type Sort } from "@/app/lib/writing-os/directory";
 import { projectDisplayTitle, type Folder, type Project } from "@/app/lib/writing-os/types";
 import { ConfirmDialog } from "@/app/components/shared/ConfirmDialog";
 import { TopBar, folderOfDropId } from "@/app/components/shell/TopBar";
-import { RecentCard } from "@/app/components/home/RecentCard";
-import { Directory } from "@/app/components/home/Directory";
+import { useWorkspace } from "@/app/components/shell/Workspace";
+import { DropdownMenu } from "@/app/components/shared/DropdownMenu";
+import { MenuRow } from "@/app/components/shared/MenuRow";
+import { Directory, writingOfDragId } from "@/app/components/home/Directory";
 
 const heading = "m-0 font-sans text-xl font-semibold leading-tight text-[var(--text-primary)]";
+const headingRow = "flex items-center justify-between gap-[12px] mb-[6px] mr-[-7px]";
+
+/** An action at the end of a heading's line: an icon, named on hover. */
+function HeadingButton({ icon: Icon, label, shortcut, onClick }: { icon: LucideIcon; label: string; shortcut?: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      title={shortcut ? `${label} (${shortcut})` : label}
+      aria-label={label}
+      onClick={onClick}
+      className="shrink-0 flex items-center justify-center w-[30px] h-[30px] rounded-[6px] border-none bg-transparent text-[var(--text-muted)] cursor-pointer transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+    >
+      <Icon size={16} strokeWidth={1.7} />
+    </button>
+  );
+}
 
 /**
  * The home page: what was last worked on, then everything, like a file
@@ -31,7 +49,9 @@ export function HomeScreen({ projects: firstProjects, folders: firstFolders }: {
   const folder = folders.find((f) => f.id === asked) ?? null;
   const at = folder?.id ?? null;
 
-  const [sort, setSort] = useState<Sort>({ key: "edited", reversed: false });
+  const [sort, setSort] = useState<Sort>("edited");
+  const [sortOpen, setSortOpen] = useState(false);
+  const { newWriting } = useWorkspace();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<DirectoryRow | null>(null);
   const rows = directoryRows(projects, folders, at, sort);
@@ -53,14 +73,21 @@ export function HomeScreen({ projects: firstProjects, folders: firstFolders }: {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const justDragged = useRef(false);
   const [dragging, setDragging] = useState<string | null>(null);
-  const dragged = projects.find((p) => p.id === dragging);
+  const dragged = projects.find((p) => dragging && p.id === writingOfDragId(dragging));
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     setTimeout(() => (justDragged.current = false), 0);
     setDragging(null);
-    const project = projects.find((p) => p.id === active.id);
+    const project = projects.find((p) => p.id === writingOfDragId(String(active.id)));
     if (!over || !project) return;
     const to = folderOfDropId(String(over.id));
-    if (to !== at) fileProject(project.slug, to);
+    if (to !== (project.folder ?? null)) fileProject(project.slug, to);
+  };
+
+  const showRecent = !folder && projects.length > 0;
+  const newWritingButton = <HeadingButton icon={Plus} label="New writing" shortcut="⌃N" onClick={newWriting} />;
+  const pickSort = (next: Sort) => {
+    setSort(next);
+    setSortOpen(false);
   };
 
   return (
@@ -89,49 +116,56 @@ export function HomeScreen({ projects: firstProjects, folders: firstFolders }: {
           }}
         >
           <div className="max-w-[980px] mx-auto px-[42px] pt-[32px] pb-[160px]">
-            {!folder && projects.length > 0 && (
-              <section aria-labelledby="recent" className="mb-[48px]">
-                <h1 id="recent" className={`${heading} mb-[14px]`}>
-                  Recent
-                </h1>
-                <div className="grid gap-[14px] grid-cols-[repeat(auto-fit,minmax(230px,1fr))]">
-                  {recentWritings(projects, 3).map((p) => (
-                    <RecentCard key={p.id} project={p} folder={folderPath(folders, p.folder).at(-1)?.title} />
-                  ))}
+            {showRecent && (
+              <section aria-labelledby="recent" className="mb-[40px]">
+                <div className={headingRow}>
+                  <h1 id="recent" className={heading}>
+                    Recent
+                  </h1>
+                  {newWritingButton}
                 </div>
+                <Directory name="recent" rows={recentRows(projects, 3)} folders={folders} onRemove={setConfirming} showFolder />
               </section>
             )}
 
             <section aria-labelledby="directory">
-              <div className="flex items-center justify-between gap-[12px] mb-[8px]">
+              <div className={headingRow}>
                 <h2 id="directory" className={`${heading} min-w-0 truncate`}>
-                  {folder ? folder.title : "All writing"}
+                  {folder ? folder.title : "All"}
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => void newFolder()}
-                  className="shrink-0 flex items-center gap-[6px] h-[30px] px-[10px] rounded-[6px] border-none bg-transparent text-xs font-medium text-[var(--text-secondary)] cursor-pointer hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-                >
-                  <FolderPlus size={15} strokeWidth={1.8} />
-                  New folder
-                </button>
+                <div className="shrink-0 flex items-center gap-[2px]">
+                  <div className="relative">
+                    <HeadingButton
+                      icon={ArrowUpDown}
+                      label={`Sorted ${sort === "title" ? "A to Z" : "by last edited"}`}
+                      onClick={() => setSortOpen(!sortOpen)}
+                    />
+                    {sortOpen && (
+                      <>
+                        <div className="fixed inset-0 z-[9]" onClick={() => setSortOpen(false)} />
+                        <DropdownMenu>
+                          <MenuRow icon={Clock} label="Last edited" active={sort === "edited"} onClick={() => pickSort("edited")} />
+                          <MenuRow icon={ArrowDownAZ} label="A to Z" active={sort === "title"} onClick={() => pickSort("title")} />
+                        </DropdownMenu>
+                      </>
+                    )}
+                  </div>
+                  <HeadingButton icon={FolderPlus} label="New folder" onClick={() => void newFolder()} />
+                  {!showRecent && newWritingButton}
+                </div>
               </div>
-              <Directory
-                rows={rows}
-                folders={folders}
-                at={at}
-                sort={sort}
-                onSort={(key) => setSort({ key, reversed: sort.key === key && !sort.reversed })}
-                renaming={renaming}
-                onRenaming={setRenaming}
-                onRemove={setConfirming}
-              />
+              {rows.length === 0 && (
+                <p className="m-0 py-[20px] text-sm text-[var(--text-secondary)]">
+                  {folder ? "This folder is empty. Start a new writing here, or move one in from its ⋮ menu." : "Nothing here yet. Start a new writing."}
+                </p>
+              )}
+              <Directory name="all" rows={rows} folders={folders} renaming={renaming} onRenaming={setRenaming} onRemove={setConfirming} />
             </section>
 
             {!folder && (
               <Link
                 href="/trash"
-                className="inline-flex items-center gap-[10px] mt-[22px] py-[8px] px-[10px] rounded-[6px] text-[13px] text-[var(--text-secondary)] no-underline hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                className="inline-flex items-center gap-[10px] mt-[22px] ml-[-10px] py-[8px] px-[10px] rounded-[6px] text-[13px] text-[var(--text-secondary)] no-underline hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
               >
                 <Can size={15} strokeWidth={1.8} />
                 Trash

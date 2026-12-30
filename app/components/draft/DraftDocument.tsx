@@ -228,7 +228,7 @@ export function DraftDocument() {
             key={id}
             onClick={() => openExpanded("block", id)}
             title={`${commentsData[id].length} comment${commentsData[id].length > 1 ? "s" : ""} — open the block`}
-            className="absolute right-[28px] z-[4] mt-[8px] h-[20px] w-[24px] flex items-center justify-center rounded-full border-none cursor-pointer bg-[var(--fill-highlight-subtle)] text-[var(--fill-highlight-rail)] font-sans text-[11px] font-semibold"
+            className="wos-marker absolute right-[28px] z-[4] mt-[8px] h-[20px] w-[24px] flex items-center justify-center rounded-full border-none cursor-pointer bg-[var(--fill-highlight-subtle)] text-[var(--fill-highlight-rail)] font-sans text-[11px] font-semibold"
             // Under the notes marker when the block has one: 20px tall, 4px apart.
             style={{ top: commentedTops[id] + (noteCounts[id] ? 24 : 0) }}
           >
@@ -245,7 +245,7 @@ export function DraftDocument() {
             key={id}
             onClick={() => expand(id)}
             title={`${noteCounts[id]} active note${noteCounts[id] > 1 ? "s" : ""} — open ${isSection(id) ? "the section" : "the block"}`}
-            className="absolute right-[28px] z-[4] mt-[8px] h-[20px] w-[24px] flex items-center justify-center rounded-full border-none cursor-pointer bg-neutral-100 text-[var(--text-muted)] font-sans text-[11px] font-semibold"
+            className="wos-marker absolute right-[28px] z-[4] mt-[8px] h-[20px] w-[24px] flex items-center justify-center rounded-full border-none cursor-pointer bg-neutral-100 text-[var(--text-muted)] font-sans text-[11px] font-semibold"
             style={{ top: commentedTops[id] }}
           >
             <StickyNotes size={11} strokeWidth={2} />

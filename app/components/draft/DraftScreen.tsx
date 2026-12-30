@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { Minimize2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useWritingOS } from "@/app/lib/writing-os/context";
 import { DraftPageProvider, useDraftHost } from "@/app/lib/writing-os/editor-context";
@@ -125,6 +126,9 @@ function DraftScreenInner({
   // The brief is opened on request; a new writing lands on the draft.
   const [briefOpen, setBriefOpen] = useState(false);
 
+  // Focus: only the text. Everything around it is hidden, not closed, so
+  // leaving puts it all back as it was.
+  const [focused, setFocused] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // One "Saving…/Saved" for everything the brief writes, shown in its
   // panel's header so it stays in view however far down the brief runs.
@@ -296,11 +300,27 @@ function DraftScreenInner({
       <DraftPageProvider key={sectionId ?? ""} page={sectionId}>
       <div className="flex h-[100%]">
         <div className="flex-1 min-w-[0] flex flex-col bg-[var(--color-neutral-0)]">
-        <TopBar crumbs={folderCrumbs(folders, folder)} />
-        <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        {focused ? (
+          <div className="h-[52px] shrink-0 flex items-center justify-end pr-[14px]">
+            <button
+              type="button"
+              // Keeps the caret where it is.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setFocused(false)}
+              title="Leave focus (⌃F)"
+              aria-label="Leave focus"
+              className="flex items-center justify-center w-[32px] h-[32px] border-none rounded-[6px] bg-transparent text-[var(--text-muted)] opacity-50 cursor-pointer transition-opacity hover:opacity-100 focus-visible:opacity-100"
+            >
+              <Minimize2 size={15} strokeWidth={1.7} />
+            </button>
+          </div>
+        ) : (
+          <TopBar crumbs={folderCrumbs(folders, folder)} />
+        )}
+        <div ref={scrollRef} className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${focused ? "wos-focus" : ""}`}>
           <div
             className={`my-[0] mx-[auto] pt-[36px] px-[40px] pb-[40vh] transition-[max-width] duration-200 ${
-              panelOpen ? "max-w-[820px]" : "max-w-[900px]"
+              panelOpen || focused ? "max-w-[820px]" : "max-w-[900px]"
             }`}
           >
             <DraftEditor
@@ -312,6 +332,8 @@ function DraftScreenInner({
               onOpenBrief={() => setBriefOpen(true)}
               onOpenShortcuts={() => setShortcutsOpen(true)}
               brief={brief}
+              focused={focused}
+              onFocusedChange={setFocused}
             />
           </div>
         </div>
@@ -325,7 +347,9 @@ function DraftScreenInner({
         ) : expandedItem ? (
           <ExpandedView item={expandedItem} />
         ) : (
-          <SidePanel />
+          <div className={focused ? "hidden" : "contents"}>
+            <SidePanel />
+          </div>
         )}
 
         {/* Brief and Preview are both read/reference overlays, not part of the

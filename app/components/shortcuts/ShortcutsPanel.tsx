@@ -23,6 +23,7 @@ const SHORTCUT_GROUPS = [
   {
     label: "Document",
     items: [
+      { label: "Focus", keys: "⌃F" },
       { label: "Preview / Edit", keys: "⌃P" },
       { label: "Copy", keys: "⌃C" },
       { label: "Duplicate", keys: "⌃D" },
@@ -31,7 +32,7 @@ const SHORTCUT_GROUPS = [
   {
     label: "Anywhere",
     items: [
-      { label: "Search", keys: "⌘K" },
+      { label: "Search and go to", keys: "⌘K" },
       { label: "New writing", keys: "⌃N" },
     ],
   },

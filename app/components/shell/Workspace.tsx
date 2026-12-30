@@ -75,7 +75,7 @@ export function Workspace({ children }: { children: ReactNode }) {
   return (
     <WorkspaceContext.Provider value={{ openSearch: () => setSearchOpen(true), newWriting: () => void newWriting() }}>
       {children}
-      {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} />}
+      {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} onNewWriting={() => void newWriting()} />}
     </WorkspaceContext.Provider>
   );
 }

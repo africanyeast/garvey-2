@@ -234,8 +234,6 @@ export interface Project {
   createdAt: string;
   /** The folder it is filed in, by `Folder.id`; none when it's loose. */
   folder?: string;
-  /** Its last few lines, on the list of writings only (`listProjects`). */
-  ending?: string;
 }
 
 /** A brand-new project can be left with no title (Notion-style "Untitled").

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight, Inbox, Plus, Search } from "lucide-react";
+import { ChevronRight, Inbox, Search } from "lucide-react";
 import { useDroppable } from "@dnd-kit/core";
 import { useWritingOS } from "@/app/lib/writing-os/context";
 import { useWorkspace } from "@/app/components/shell/Workspace";
@@ -16,20 +16,21 @@ export const crumbDropId = (id: string | null) => `crumb:${id ?? ""}`;
 export const folderOfDropId = (dropId: string): string | null => dropId.slice(dropId.indexOf(":") + 1) || null;
 
 const action =
-  "flex items-center gap-[7px] h-[32px] px-[10px] rounded-[6px] border-none bg-transparent text-[13px] text-[var(--text-secondary)] no-underline cursor-pointer whitespace-nowrap hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] aria-[current=page]:bg-[var(--surface-hover)] aria-[current=page]:text-[var(--text-primary)]";
-// The bar shares its row with the notes panel, so labels go by its own width.
-const label = "hidden @[560px]:inline";
+  "flex items-center justify-center gap-[6px] h-[30px] min-w-[30px] px-[7px] rounded-[6px] border-none bg-transparent text-xs text-[var(--text-muted)] no-underline cursor-pointer transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] aria-[current=page]:text-[var(--text-primary)]";
+/** The screens that aren't a writing. */
+const PLACES = ["/", "/inbox", "/trash"];
 
-/** The bar at the top of every screen: where you are on the left, and on
- * the right what you can always do. */
+/** The bar at the top of every screen: where you are, and the way to
+ * anywhere else (⌘K, `SearchModal`). In a writing that is all there is;
+ * elsewhere the inbox is beside it, with how much is waiting in it. */
 export function TopBar({ crumbs = [] }: { crumbs?: Crumb[] }) {
   const pathname = usePathname();
   const { feedDesc } = useWritingOS();
-  const { openSearch, newWriting } = useWorkspace();
+  const { openSearch } = useWorkspace();
   const untagged = feedDesc.filter((n) => n.tags.length === 0).length;
 
   return (
-    <header className="@container shrink-0">
+    <header className="shrink-0">
       <div className="h-[52px] pl-[20px] pr-[14px] flex items-center justify-between gap-[12px]">
         <nav aria-label="Where you are" className="min-w-0 flex-1 flex items-center gap-[2px] text-[13px] text-[var(--text-muted)]">
           <CrumbLink id={null} href="/" current={pathname === "/" && !crumbs.length} className="shrink-0 font-bold text-[var(--text-primary)] ml-[-6px]">
@@ -45,19 +46,15 @@ export function TopBar({ crumbs = [] }: { crumbs?: Crumb[] }) {
           ))}
         </nav>
         <div className="flex items-center gap-[2px] shrink-0">
-          <button type="button" onClick={openSearch} title="Search (⌘K)" aria-label="Search" className={action}>
-            <Search size={15} strokeWidth={1.8} />
-            <span className={label}>Search</span>
+          <button type="button" onClick={openSearch} title="Search and go to (⌘K)" aria-label="Search and go to" className={action}>
+            <Search size={16} strokeWidth={1.7} />
           </button>
-          <Link href="/inbox" title="Inbox" aria-label={`Inbox, ${untagged} untagged`} aria-current={pathname === "/inbox" ? "page" : undefined} className={action}>
-            <Inbox size={15} strokeWidth={1.8} />
-            <span className={label}>Inbox</span>
-            {untagged > 0 && <span className="text-[var(--text-muted)] tabular-nums">{untagged}</span>}
-          </Link>
-          <button type="button" onClick={newWriting} title="New writing (⌃N)" aria-label="New writing" className={`${action} font-semibold text-[var(--text-primary)]!`}>
-            <Plus size={15} strokeWidth={1.8} />
-            <span className={label}>New writing</span>
-          </button>
+          {PLACES.includes(pathname) && (
+            <Link href="/inbox" title="Inbox" aria-label={`Inbox, ${untagged} untagged`} aria-current={pathname === "/inbox" ? "page" : undefined} className={action}>
+              <Inbox size={16} strokeWidth={1.7} />
+              {untagged > 0 && <span className="tabular-nums">{untagged}</span>}
+            </Link>
+          )}
         </div>
       </div>
     </header>
